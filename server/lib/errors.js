@@ -1,0 +1,40 @@
+export class ApiError extends Error {
+  constructor(status, message, details) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export const badRequest = (message, details) => new ApiError(400, message, details);
+export const unauthorized = (message = 'Authentication required') => new ApiError(401, message);
+export const forbidden = (message = 'You do not have access to this resource') => new ApiError(403, message);
+export const notFound = (message = 'Resource not found') => new ApiError(404, message);
+export const conflict = (message, details) => new ApiError(409, message, details);
+export const unprocessable = (message, details) => new ApiError(422, message, details);
+
+export function asyncRoute(handler) {
+  return (req, res, next) => {
+    try {
+      const result = handler(req, res, next);
+      if (result && typeof result.catch === 'function') result.catch(next);
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+export function errorHandler(error, req, res, next) {
+  if (res.headersSent) return next(error);
+  const status = Number(error.status) || 500;
+  if (status >= 500) {
+    console.error(`[api] ${req.method} ${req.originalUrl} failed:`, error);
+  }
+  res.status(status).json({
+    error: {
+      message: status >= 500 ? 'Something went wrong on our side.' : error.message,
+      details: error.details || undefined,
+    },
+  });
+}

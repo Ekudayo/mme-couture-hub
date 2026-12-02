@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000">
+  <rect width="800" height="1000" fill="#e9e6df"/>
+  <ellipse cx="400" cy="880" rx="220" ry="30" fill="#dcd6c9"/>
+  <g fill="#3a3a38" stroke="#262624" stroke-width="2">
+    <path d="M320 180c-34 16-58 42-70 78l-34 110 62 22 14-34 8 148h200l8-148 14 34 62-22-34-110c-12-36-36-62-70-78l-42 36h-76z"/>
+    <path d="M358 206l-16 64 58 60 58-60-16-64" fill="#4b4a46"/>
+    <path d="M300 504h200v268H300z" fill="#333330"/>
+    <path d="M400 504v268" stroke="#585750"/>
+  </g>
+  <g fill="none" stroke="#6a675c" stroke-width="1.5">
+    <path d="M300 560h200M300 620h200M300 680h200"/>
+    <path d="M354 330h92M350 348h100"/>
+  </g>
+  <g fill="#c9bda2">
+    <rect x="430" y="300" width="22" height="16" rx="2"/>
+    <circle cx="392" cy="340" r="3"/>
+    <circle cx="392" cy="362" r="3"/>
+  </g>
+  <text x="400" y="960" text-anchor="middle" font-family="Georgia, serif" font-size="20" fill="#8b8173" letter-spacing="6">MORI · THREE-PIECE</text>
+</svg>

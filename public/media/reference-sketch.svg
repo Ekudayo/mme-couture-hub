@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000">
+  <rect width="800" height="1000" fill="#f3ede2"/>
+  <g stroke="#2a2520" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M400 105c-34 0-56 22-56 50 0 18 8 32 20 40-8 18-26 26-44 36-46 26-70 74-78 132-6 44-4 88 6 132"/>
+    <path d="M400 195c34 0 56 18 68 44 22 46 38 102 44 164 4 40 2 82-6 122"/>
+    <path d="M288 235c34 18 68 28 112 28s78-10 112-28"/>
+    <path d="M276 363c40 26 82 38 124 38s84-12 124-38"/>
+    <path d="M400 401v222"/>
+    <path d="M300 466c-16 42-22 86-20 130 2 40 10 78 24 112"/>
+    <path d="M500 466c16 42 22 86 20 130-2 40-10 78-24 112"/>
+    <path d="M304 708c22 14 54 22 96 22s74-8 96-22"/>
+    <path d="M310 722l-14 176h44l30-146 30 146h44l-14-176"/>
+    <path d="M400 540l-74 76M400 540l74 76"/>
+    <path d="M326 616c22 18 48 26 74 26s52-8 74-26"/>
+  </g>
+  <g stroke="#7b1e2b" stroke-width="2" fill="none" stroke-dasharray="7 6">
+    <path d="M268 352c44 36 88 54 132 54s88-18 132-54"/>
+    <path d="M268 352l-18 44M532 352l18 44"/>
+  </g>
+  <g fill="#7b1e2b" font-family="Georgia, serif" font-size="17">
+    <text x="556" y="392">scoop back</text>
+    <text x="110" y="86" fill="#8c8377" font-size="15" letter-spacing="4">TOILE V2 · ATELIER NOOR</text>
+  </g>
+  <g stroke="#8c8377" stroke-width="1">
+    <path d="M70 940h660M70 60h660"/>
+  </g>
+</svg>

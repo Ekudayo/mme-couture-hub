@@ -1,0 +1,243 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import { hashPassword, publicUser, signToken, verifyPassword } from '../lib/auth.js';
+import { ApiError, asyncRoute, conflict, unauthorized } from '../lib/errors.js';
+import { ensureConversation, postMessage } from '../lib/messaging.js';
+import { email as validateEmail, oneOf, optionalStr, required, str } from '../lib/validate.js';
+import { clientView, designerView } from '../lib/views.js';
+import { rooms } from '../lib/rooms.js';
+
+const slugify = (value) =>
+  String(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+
+const inviteCodeFor = (name) => {
+  const base = String(name).replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase() || 'ATLR';
+  return `${base}-${new Date().getFullYear()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+};
+
+function sessionPayload(store, user) {
+  const designer = user.designerId ? store.get('designers', user.designerId) : null;
+  const client = store.find('clients', (row) => row.userId === user.id);
+  return {
+    token: signToken(user),
+    user: publicUser(user),
+    designer: designer ? designerView(store, designer, { privateView: designer.userId === user.id }) : null,
+    client: client ? clientView(store, client, { privateView: true }) : null,
+  };
+}
+
+export function createAuthRouter({ store, notifier }) {
+  const router = express.Router();
+
+  // Lightweight brute-force protection for sign-in attempts.
+  const attempts = new Map();
+  const WINDOW_MS = 15 * 60 * 1000;
+  const MAX_ATTEMPTS = 8;
+  function guardAttempts(key) {
+    const record = attempts.get(key);
+    if (!record) return;
+    if (Date.now() - record.firstAt > WINDOW_MS) {
+      attempts.delete(key);
+      return;
+    }
+    if (record.count >= MAX_ATTEMPTS) {
+      throw new ApiError(429, 'Too many sign-in attempts. Please wait 15 minutes and try again.');
+    }
+  }
+  function recordFailure(key) {
+    const record = attempts.get(key);
+    if (!record || Date.now() - record.firstAt > WINDOW_MS) {
+      attempts.set(key, { firstAt: Date.now(), count: 1 });
+    } else {
+      record.count += 1;
+    }
+  }
+
+  router.post(
+    '/register',
+    asyncRoute((req, res) => {
+      const { role } = req.body || {};
+      oneOf(role, ['designer', 'customer'], 'role');
+      required(req.body, ['name', 'email', 'password']);
+      const name = str(req.body.name, { name: 'name', min: 2, max: 80 });
+      const email = validateEmail(req.body.email);
+      const password = str(req.body.password, { name: 'password', min: 8, max: 128 });
+      if (store.find('users', (user) => user.email === email)) {
+        throw conflict('An account already exists for this email address.');
+      }
+
+      if (role === 'designer') {
+        required(req.body, ['atelierName']);
+        const atelierName = str(req.body.atelierName, { name: 'atelier name', min: 2, max: 90 });
+        const userId = `usr_${crypto.randomUUID().slice(0, 8)}`;
+        const designerId = `dsg_${crypto.randomUUID().slice(0, 8)}`;
+        const baseSlug = slugify(atelierName) || 'atelier';
+        let slug = baseSlug;
+        let suffix = 1;
+        while (store.find('designers', (designer) => designer.slug === slug)) {
+          slug = `${baseSlug}-${suffix++}`;
+        }
+        const user = store.insert('users', {
+          id: userId,
+          role: 'designer',
+          name,
+          email,
+          passwordHash: hashPassword(password),
+          phone: optionalStr(req.body.phone, { name: 'phone', max: 32 }),
+          title: optionalStr(req.body.title, { name: 'title', max: 80 }) || 'Atelier Director',
+          avatarColor: '#7b1e2b',
+          designerId,
+        });
+        store.insert('designers', {
+          id: designerId,
+          userId,
+          atelierName,
+          slug,
+          inviteCode: inviteCodeFor(atelierName),
+          tagline: optionalStr(req.body.tagline, { name: 'tagline', max: 120 }) || 'New atelier on Madame Couture Hub',
+          bio: optionalStr(req.body.bio, { name: 'bio', max: 1600 }),
+          location: optionalStr(req.body.location, { name: 'location', max: 120 }),
+          specialties: Array.isArray(req.body.specialties)
+            ? req.body.specialties.slice(0, 6).map((item) => String(item).slice(0, 40))
+            : [],
+          status: 'pending',
+          rating: 0,
+          reviewCount: 0,
+          commissionRate: 0.12,
+          currency: 'USD',
+          foundedYear: new Date().getFullYear(),
+          coverColor: '#7b1e2b',
+          website: '',
+          statusHistory: [{ status: 'pending', at: new Date().toISOString(), reason: 'Self-registered atelier' }],
+        });
+        notifier.send({
+          includeAdmins: true,
+          type: 'designer_verification',
+          title: `New atelier application · ${atelierName}`,
+          body: `${name} applied to open ${atelierName}. Review the atelier profile and approve trading access.`,
+          link: '#/designers',
+          meta: { designerId },
+          dedupeKey: `designer-application:${designerId}`,
+        });
+        return res.status(201).json(sessionPayload(store, user));
+      }
+
+      required(req.body, ['inviteCode']);
+      const inviteCode = str(req.body.inviteCode, { name: 'invite code', min: 3, max: 32 }).toUpperCase();
+      const designer = store.find('designers', (row) => String(row.inviteCode).toUpperCase() === inviteCode);
+      if (!designer) throw new ApiError(404, 'That atelier invite code is not recognised.');
+      if (designer.status !== 'active') throw conflict('This atelier is not accepting clients yet.');
+
+      const userId = `usr_${crypto.randomUUID().slice(0, 8)}`;
+      const user = store.insert('users', {
+        id: userId,
+        role: 'customer',
+        name,
+        email,
+        passwordHash: hashPassword(password),
+        phone: optionalStr(req.body.phone, { name: 'phone', max: 32 }),
+        title: optionalStr(req.body.title, { name: 'title', max: 80 }) || 'Private client',
+        avatarColor: '#a26769',
+        designerId: designer.id,
+      });
+      const client = store.insert('clients', {
+        id: `cli_${crypto.randomUUID().slice(0, 8)}`,
+        userId,
+        designerId: designer.id,
+        name,
+        email,
+        phone: user.phone,
+        status: 'active',
+        stylePreferences: '',
+        notes: '',
+        inviteCodeUsed: designer.inviteCode,
+        joinedAt: new Date().toISOString(),
+        measurements: [],
+        patterns: [],
+      });
+      const conversation = ensureConversation(store, {
+        designerId: designer.id,
+        clientId: client.id,
+        subject: `${designer.atelierName} · ${name}`,
+      });
+      postMessage({
+        store,
+        io: req.app.get('io'),
+        notifier,
+        conversation,
+        sender: { id: 'system', role: 'system', name: 'Atelier Hub' },
+        type: 'text',
+        body: `${name} joined ${designer.atelierName}. Share your event date and inspiration here to begin the commission.`,
+        notify: false,
+      });
+      notifier.send({
+        userIds: [designer.userId],
+        type: 'client',
+        title: `New client joined · ${name}`,
+        body: `${name} joined ${designer.atelierName} with invite code ${designer.inviteCode}. Start a conversation to capture measurements and inspiration.`,
+        link: `#/clients/${client.id}`,
+        meta: { designerId: designer.id, clientId: client.id },
+      });
+      req.app.get('io')?.to(rooms.designer(designer.id)).emit('client:new', clientView(store, client, { privateView: true }));
+      return res.status(201).json(sessionPayload(store, user));
+    }),
+  );
+
+  router.post(
+    '/login',
+    asyncRoute((req, res) => {
+      required(req.body, ['email', 'password']);
+      const email = validateEmail(req.body.email);
+      const key = `${req.ip}:${email}`;
+      guardAttempts(key);
+      const user = store.find('users', (row) => row.email === email);
+      if (!user || !verifyPassword(String(req.body.password), user.passwordHash)) {
+        recordFailure(key);
+        throw unauthorized('Email or password is incorrect.');
+      }
+      if (user.role === 'designer') {
+        const designer = store.get('designers', user.designerId);
+        if (!designer) throw unauthorized('This atelier profile is no longer available.');
+        if (designer.status === 'suspended') throw new ApiError(403, 'This atelier is suspended. Contact the platform administrator.');
+      }
+      attempts.delete(key);
+      store.update('users', user.id, { lastLoginAt: new Date().toISOString() });
+      res.json(sessionPayload(store, user));
+    }),
+  );
+
+  router.get('/me', (req, res, next) => {
+    if (!req.user) return next(unauthorized());
+    const payload = sessionPayload(store, req.user);
+    payload.unreadNotifications = store.count(
+      'notifications',
+      (notification) => notification.userId === req.user.id && !notification.readAt,
+    );
+    res.json(payload);
+  });
+
+  router.patch(
+    '/profile',
+    (req, res) => {
+      const patch = {};
+      if (req.body.name) patch.name = str(req.body.name, { name: 'name', min: 2, max: 80 });
+      if (req.body.phone !== undefined) patch.phone = optionalStr(req.body.phone, { name: 'phone', max: 32 });
+      if (req.body.title) patch.title = str(req.body.title, { name: 'title', max: 80 });
+      if (req.body.currentPassword) {
+        required(req.body, ['newPassword']);
+        if (!verifyPassword(String(req.body.currentPassword), req.user.passwordHash)) {
+          throw new ApiError(422, 'Current password is incorrect.');
+        }
+        patch.passwordHash = hashPassword(str(req.body.newPassword, { name: 'new password', min: 8, max: 128 }));
+      }
+      const updated = store.update('users', req.user.id, patch);
+      res.json({ user: publicUser(updated) });
+    },
+  );
+
+  return router;
+}

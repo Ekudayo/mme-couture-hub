@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560">
+  <rect width="800" height="560" fill="#f3eee4"/>
+  <g fill="none" stroke="#b9ac98" stroke-width="1">
+    <path d="M40 0v560M80 0v560M120 0v560M160 0v560M200 0v560M240 0v560M280 0v560M320 0v560M360 0v560M400 0v560M440 0v560M480 0v560M520 0v560M560 0v560M600 0v560M640 0v560M680 0v560M720 0v560M760 0v560"/>
+    <path d="M0 40h800M0 80h800M0 120h800M0 160h800M0 200h800M0 240h800M0 280h800M0 320h800M0 360h800M0 400h800M0 440h800M0 480h800M0 520h800"/>
+  </g>
+  <g fill="none" stroke="#2a2520" stroke-width="2.2">
+    <path d="M250 90h300l40 90-50 30 30 260H230l30-260-50-30z"/>
+    <path d="M250 90c20 60 20 130-20 180M550 90c-20 60-20 130 20 180"/>
+    <path d="M330 180c16 40 16 80 0 120s-16 80 0 120"/>
+    <path d="M470 180c-16 40-16 80 0 120s16 80 0 120"/>
+  </g>
+  <g fill="#7b1e2b" font-family="Georgia, serif" font-size="15">
+    <text x="566" y="210">CF</text>
+    <text x="566" y="232">CB</text>
+    <text x="214" y="210">SF</text>
+    <text x="214" y="232">SB</text>
+  </g>
+  <g fill="#7c7264" font-family="Georgia, serif" font-size="13">
+    <text x="40" y="530">CECILIA BODICE · V3 · 1:4 SCALE · SEAM 1.5CM</text>
+  </g>
+</svg>

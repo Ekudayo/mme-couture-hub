@@ -1,0 +1,22 @@
+{
+  "name": "mme-couture-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Madame Couture Hub - a multi-tenant fashion marketplace with atelier dashboards, realtime client messaging, bespoke measurement records and automated order workflow guidance.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "seed:reset": "node scripts/reset.js",
+    "test": "node --test tests"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "socket.io": "^4.7.5"
+  }
+}

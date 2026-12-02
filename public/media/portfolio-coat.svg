@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000">
+  <rect width="800" height="1000" fill="#ebe6dd"/>
+  <ellipse cx="400" cy="880" rx="240" ry="34" fill="#ded5c6"/>
+  <g fill="#2f2b27" stroke="#1d1a17" stroke-width="2">
+    <path d="M330 190c-30 20-52 46-64 80l-38 118 74 26 16-40v392h164V374l16 40 74-26-38-118c-12-34-34-60-64-80-16 18-36 28-70 28s-54-10-70-28z"/>
+    <path d="M400 218v556" stroke="#4a443d"/>
+  </g>
+  <g fill="none" stroke="#6c655b" stroke-width="1.6">
+    <path d="M338 250l-30 130M462 250l30 130"/>
+    <path d="M330 796h140"/>
+    <path d="M386 700v96M414 700v96"/>
+  </g>
+  <g fill="#7b1e2b">
+    <circle cx="400" cy="420" r="5"/>
+    <circle cx="400" cy="500" r="5"/>
+    <circle cx="400" cy="580" r="5"/>
+  </g>
+  <text x="400" y="960" text-anchor="middle" font-family="Georgia, serif" font-size="20" fill="#8b8173" letter-spacing="6">NOIR · OPERA COAT</text>
+</svg>

@@ -1,0 +1,14 @@
+node_modules/
+data/
+uploads/*
+!uploads/.gitkeep
+.env
+*.log
+.DS_Store
+Thumbs.db
+
+# local validation tooling
+.venv*/
+_*.py
+_*.out
+.uv/
