@@ -98,6 +98,16 @@ tests/                  auth/RBAC, workflow engine, platform flows, static check
 ```
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/API.md`](docs/API.md).
+Recent changes are recorded in [`CHANGELOG.md`](CHANGELOG.md).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs `npm ci` and `npm test` on Node 20 and Node 24
+for every push to `main` and every pull request.
+
+The test script is a bare `node --test`, which discovers `tests/*.test.js`
+automatically. Do not pass `tests` as an argument: Node 24 resolves a positional
+argument as a module entry point and fails with `MODULE_NOT_FOUND`.
 
 ## Security notes
 
