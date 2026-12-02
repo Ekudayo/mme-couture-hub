@@ -106,6 +106,50 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/API.md`](docs/API.
 - Uploads accept only PNG/JPEG/WEBP/GIF up to 4 MB and are stored with generated filenames.
 - Messages are rendered with HTML escaping; URLs are restricted to local `/uploads/` and `/media/` paths.
 
+## Deployment
+
+This is a **long-running Node server**, not a static site: it keeps its JSON store
+and uploaded images on the filesystem and maintains Socket.IO connections. Host it
+somewhere with a persistent disk and long-lived processes — Render, Railway, Fly.io,
+or any Docker host.
+
+> **Vercel / Netlify serverless are not suitable.** Their filesystem is read-only and
+> ephemeral and they do not support persistent WebSockets, so `data/db.json` would be
+> lost on every cold start and realtime messaging would break.
+
+### Render (Blueprint)
+
+`render.yaml` describes the whole service, including a 1 GB persistent disk:
+
+1. Push this repository to GitHub.
+2. In Render, choose **New → Blueprint** and select the repository.
+3. Render generates `JWT_SECRET` automatically and mounts the disk at `/var/data`.
+
+### Railway / Fly.io / Heroku-style hosts
+
+A `Procfile` (`web: node server/index.js`) is included. Configure the same environment
+variables and attach a volume, pointing both writable paths at it.
+
+### Docker
+
+```bash
+docker build -t mme-couture-hub .
+docker run -p 4000:4000 \
+  -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -v mme_data:/data \
+  -v mme_uploads:/uploads \
+  mme-couture-hub
+```
+
+### Required environment variables
+
+| Variable | Production value |
+| --- | --- |
+| `JWT_SECRET` | Long random secret — the built-in dev fallback must never be used publicly |
+| `DATA_DIR` | Path on the persistent disk, e.g. `/var/data` |
+| `UPLOADS_DIR` | Path on the persistent disk, e.g. `/var/uploads` |
+| `PORT` | Usually injected by the host |
+
 ## Production hardening checklist
 
 Replace the JSON store with Postgres, move uploads to object storage behind signed URLs, add email/SMS delivery for notifications, rotate `JWT_SECRET`, and put Socket.IO behind a sticky-session load balancer with a Redis adapter.

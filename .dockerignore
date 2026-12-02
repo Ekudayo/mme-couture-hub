@@ -1,0 +1,67 @@
+# Build-context exclusions for the Madame Couture Hub image.
+#
+# Reminder: .dockerignore is NOT .gitignore. A pattern without a slash matches
+# only at the context root, matching is case-sensitive, and the LAST matching
+# pattern wins. "**/" also matches zero directories, so "**/x" covers a
+# root-level "x" too. Keep "!" re-includes after the pattern they override.
+
+# --- Dependencies: installed in the image from the lockfile ------------------
+node_modules
+**/node_modules
+
+# --- Runtime state: lives on the /data and /uploads volumes ------------------
+# The JSON store and user uploads must never be baked into an image layer.
+data
+uploads/*
+!uploads/.gitkeep
+
+# --- Secrets and environment overrides ---------------------------------------
+# Real values are injected at runtime (see render.yaml); only the template is
+# left in the context so the required variables stay documented.
+**/.env
+**/.env.*
+!**/.env.example
+**/.npmrc
+**/*.pem
+**/*.key
+
+# --- Logs, coverage and caches ------------------------------------------------
+*.log
+**/*.log
+coverage
+**/.nyc_output
+**/__pycache__
+**/*.pyc
+
+# --- VCS metadata, CI config, editor and OS clutter ---------------------------
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.idea
+**/.DS_Store
+**/Thumbs.db
+**/desktop.ini
+**/*.swp
+**/.history
+
+# --- Docs, tests and deploy descriptors: not needed at runtime ---------------
+docs
+tests
+README.md
+render.yaml
+Procfile
+
+# --- Build inputs the builder reads directly ---------------------------------
+# They are still sent to the builder but cannot be COPYed into the image, so
+# excluding them only stops "COPY . ." layers from invalidating on edits.
+Dockerfile
+.dockerignore
+
+# --- Local validation tooling (mirrors .gitignore) ----------------------------
+**/.venv*
+.uv
+**/_*.py
+**/_*.out
+

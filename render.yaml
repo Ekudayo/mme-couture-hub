@@ -1,0 +1,37 @@
+# Render Blueprint - https://render.com/docs/blueprint-spec
+#
+# Deploys Madame Couture Hub as a long-running Node web service with a
+# persistent disk, which is required because the app keeps its JSON store
+# and uploaded images on the filesystem.
+services:
+  - type: web
+    name: mme-couture-hub
+    runtime: node
+    plan: starter
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Render injects PORT automatically; the app reads process.env.PORT.
+      # Both writable paths live on the persistent disk mounted below, so the
+      # JSON store and uploaded images survive redeploys and restarts.
+      - key: DATA_DIR
+        value: /var/data/data
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+      - key: ENGINE_INTERVAL_MS
+        value: "60000"
+      - key: CURRENCY
+        value: USD
+      # Generated once and stored by Render; never commit a real secret.
+      - key: JWT_SECRET
+        generateValue: true
+    disk:
+      name: mme-hub-storage
+      mountPath: /var/data
+      sizeGB: 1
