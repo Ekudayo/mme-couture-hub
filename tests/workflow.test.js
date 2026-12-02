@@ -10,18 +10,21 @@ import {
   transitionCheck,
 } from '../server/lib/workflow.js';
 
-const mkOrder = (overrides = {}) => ({
-  id: 'ord_test',
-  code: 'ORD-TEST-1',
-  status: 'inquiry',
-  amountCents: 300000,
-  currency: 'USD',
-  dueDate: '2027-01-30',
-  startDate: '2026-12-01',
-  milestones: planMilestones({ startDate: '2026-12-01', status: 'inquiry' }),
-  payments: buildPayments({ totalCents: 300000, depositPercent: 40, startDate: '2026-12-01', deliveryDate: '2027-01-30' }),
-  ...overrides,
-});
+const mkOrder = (overrides = {}) => {
+  const { startDate = '2026-12-01', dueDate = '2027-01-30', status = 'inquiry', ...rest } = overrides;
+  return {
+    id: 'ord_test',
+    code: 'ORD-TEST-1',
+    status,
+    amountCents: 300000,
+    currency: 'USD',
+    dueDate,
+    startDate,
+    milestones: planMilestones({ startDate, status }),
+    payments: buildPayments({ totalCents: 300000, depositPercent: 40, startDate, deliveryDate: dueDate }),
+    ...rest,
+  };
+};
 
 test('workflow stages are ordered and complete', () => {
   assert.equal(ORDER_STAGES.length, 11);
@@ -45,7 +48,7 @@ test('milestones and payments cover the full order value', () => {
 });
 
 test('transition guards enforce ordering and payment rules', () => {
-  const order = mkOrder({ status: 'finishing' });
+  const order = mkOrder({ status: 'ready' });
   assert.equal(transitionCheck(order, 'delivered', { role: 'designer', isOwner: true }).allowed, false, 'balance blocks delivery');
   const paid = { ...order, payments: order.payments.map((payment) => ({ ...payment, status: 'paid' })) };
   assert.equal(transitionCheck(paid, 'delivered', { role: 'designer', isOwner: true }).allowed, true);
@@ -57,9 +60,9 @@ test('transition guards enforce ordering and payment rules', () => {
 });
 
 test('decorated orders expose derived health, guides and overdue state', () => {
-  const stale = mkOrder({ status: 'production' });
+  const stale = mkOrder({ status: 'production', startDate: '2026-01-01', dueDate: '2026-03-01' });
   stale.milestones = stale.milestones.map((milestone) =>
-    milestone.stage === 'production' ? { ...milestone, dueDate: '2026-01-01' } : milestone,
+    milestone.stage === 'production' ? { ...milestone, dueDate: '2026-02-01' } : milestone,
   );
   const decorated = decorateOrder(stale, new Date('2026-06-01T00:00:00Z'));
   assert.equal(decorated.health, 'at_risk');

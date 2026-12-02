@@ -99,12 +99,14 @@ test('multi-tenant platform flows', async (t) => {
     });
     assert.equal(measurement.status, 201);
     assert.equal(measurement.data.client.measurements.length, 3);
+    const seeded = await server.request('GET', '/clients/cli_clara', { token: noor.token });
+    const latestVersion = Math.max(0, ...seeded.data.client.patterns.map((entry) => entry.version));
     const pattern = await server.request('POST', '/clients/cli_clara/patterns', {
       token: noor.token,
       body: { name: 'Pearl dress', garmentType: 'Cocktail dress', baseSize: 'EU 38', specNotes: 'Bias drape' },
     });
     assert.equal(pattern.status, 201);
-    assert.equal(pattern.data.pattern.version, 2, 'version auto-increments from existing patterns');
+    assert.equal(pattern.data.pattern.version, latestVersion + 1, 'version auto-increments from existing patterns');
     const customerWrite = await server.request('POST', '/clients/cli_clara/patterns', {
       token: clara.token,
       body: { name: 'Nope', garmentType: 'Dress' },
