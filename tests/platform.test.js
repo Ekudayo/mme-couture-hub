@@ -118,6 +118,40 @@ test('multi-tenant platform flows', async (t) => {
     assert.ok(detail.data.fabricLogs.length >= 2);
   });
 
+  await t.test('client file changes are pushed to the atelier and the client', async () => {
+    // This used to emit `client:updated` into a conversation room with only
+    // `{ clientId }`, so an open client book or client file never refreshed.
+    const { io } = server.application;
+    const originalTo = io.to;
+    const emitted = [];
+    io.to = (room) => ({ emit: (event, payload) => emitted.push({ room, event, payload }) });
+    try {
+      const measurement = await server.request('POST', '/clients/cli_clara/measurements', {
+        token: noor.token,
+        body: { unit: 'cm', values: { bust: 88, waist: 69, hips: 96 }, notes: 'Realtime fan-out check' },
+      });
+      assert.equal(measurement.status, 201);
+    } finally {
+      io.to = originalTo;
+    }
+
+    const updates = emitted.filter((entry) => entry.event === 'client:updated');
+    assert.deepEqual(
+      updates.map((entry) => entry.room).sort(),
+      ['designer:dsg_noor', 'user:usr_clara'],
+      'the atelier room and the client room must both receive the update',
+    );
+    for (const update of updates) {
+      assert.equal(update.payload.id, 'cli_clara');
+      assert.equal(update.payload.email, 'clara@example.com');
+      assert.ok(Array.isArray(update.payload.measurements), 'the pushed view must carry the client file itself');
+      assert.ok(
+        update.payload.measurements.some((entry) => entry.notes === 'Realtime fan-out check'),
+        'the pushed client file must include the record that was just saved',
+      );
+    }
+  });
+
   await t.test('admin approves ateliers and automation cycles are idempotent', async () => {
     const approve = await server.request('POST', '/designers/dsg_lumiere/status', {
       token: admin.token,

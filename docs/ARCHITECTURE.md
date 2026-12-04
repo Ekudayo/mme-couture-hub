@@ -57,7 +57,7 @@ Every notification carries a `dedupeKey`, so repeated runs never duplicate a rem
 
 ## Realtime
 
-Socket.IO authenticates on handshake with the same JWT. Connections join `user:<id>`, `designer:<id>` (ateliers) or `role:admin`, and every accessible conversation room. `postMessage` (used by REST and the engine) emits `message:new`, `conversation:activity` and per-recipient `notification:new`. Typing indicators are relayed only between participants of the requested thread.
+Socket.IO authenticates on handshake with the same JWT. Connections join `user:<id>`, `designer:<id>` (ateliers) or `role:admin`, and every accessible conversation room. `postMessage` (used by REST and the engine) emits `message:new`, `conversation:activity` and per-recipient `notification:new`. Typing indicators are relayed only between participants of the requested thread. Saving measurements or a pattern version publishes `client:updated` — the private client file view, including the record just written — to the atelier's `designer:<id>` room and the client's `user:<id>` room, so an open client book or client file redraws without a refresh.
 
 ## Data guarantees
 

@@ -5,6 +5,7 @@ import { hashPassword, requireRole } from '../lib/auth.js';
 import { ensureConversation, postMessage } from '../lib/messaging.js';
 import { assert, email as validateEmail, int, optionalStr, required, str } from '../lib/validate.js';
 import { clientView, conversationView, orderView } from '../lib/views.js';
+import { rooms } from '../lib/rooms.js';
 
 function sanitizeValues(values) {
   assert(values && typeof values === 'object' && !Array.isArray(values), 'Measurements must be an object of labels to values.', 422);
@@ -23,6 +24,20 @@ const tempPassword = () => `${crypto.randomBytes(6).toString('base64url')}9!`;
 
 export function createClientsRouter({ store, io, notifier }) {
   const router = express.Router();
+
+  /**
+   * Announces a changed client file (new measurements, pattern versions) to both
+   * sides of the tenancy: every tab the atelier has open (`designer:<id>` rooms
+   * are joined on connect) and the client's own tabs. Admins read client records
+   * on demand, so they are not pushed the payload.
+   */
+  function announceClientUpdate(clientId) {
+    const client = store.get('clients', clientId);
+    if (!client) return;
+    const payload = clientView(store, client, { privateView: true });
+    io?.to(rooms.designer(client.designerId)).emit('client:updated', payload);
+    if (client.userId) io?.to(rooms.user(client.userId)).emit('client:updated', payload);
+  }
 
   const access = (req) => {
     const client = store.get('clients', req.params.id);
@@ -188,7 +203,7 @@ export function createClientsRouter({ store, io, notifier }) {
           meta: { designerId: client.designerId, clientId: client.id },
         });
       }
-      io?.to(`conv:${store.find('conversations', (row) => row.designerId === client.designerId && row.clientId === client.id)?.id || 'none'}`).emit('client:updated', { clientId: client.id });
+      announceClientUpdate(client.id);
       res.status(201).json({ client: clientView(store, updated, { privateView: true }), measurement: record });
     }),
   );
@@ -218,6 +233,7 @@ export function createClientsRouter({ store, io, notifier }) {
         createdAt: new Date().toISOString(),
       };
       const updated = store.update('clients', client.id, { patterns: [...patterns, pattern] });
+      announceClientUpdate(client.id);
       notifier.send({
         userIds: [client.userId],
         type: 'pattern',
@@ -251,6 +267,7 @@ export function createClientsRouter({ store, io, notifier }) {
       }
       patterns[index] = { ...patterns[index], ...patch, updatedAt: new Date().toISOString() };
       const updated = store.update('clients', client.id, { patterns });
+      announceClientUpdate(client.id);
       res.json({ client: clientView(store, updated, { privateView: true }), pattern: patterns[index] });
     }),
   );

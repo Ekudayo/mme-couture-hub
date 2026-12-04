@@ -101,4 +101,4 @@ All endpoints are JSON under `/api`. Authenticated routes require `Authorization
 ## Socket.IO events
 
 Client → server: `conversation:subscribe`, `typing { conversationId, typing }`.
-Server → client: `realtime:ready`, `message:new`, `conversation:activity`, `conversation:read`, `notification:new`, `order:created`, `order:updated`, `client:new`, `typing`.
+Server → client: `realtime:ready`, `message:new`, `conversation:activity`, `conversation:read`, `notification:new`, `notifications:read`, `order:created`, `order:updated`, `client:new`, `client:updated`, `typing`. `client:updated` carries the full private client view (the record just saved included) and goes to the atelier's `designer:<id>` room and the client's `user:<id>` room.

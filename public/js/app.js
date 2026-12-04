@@ -445,6 +445,12 @@ function startRealtimeBridge() {
     const path = parseHash().segments[0] || '';
     if (path === 'clients') renderRoute();
   });
+  // Another tab of the same user cleared their notifications.
+  window.addEventListener('realtime:notifications-read', () => {
+    if (!session.user) return;
+    state.unreadNotifications = 0;
+    paintBadges();
+  });
   window.addEventListener('auth:expired', () => {
     disconnectRealtime();
     toast('Your session expired. Please sign in again.', 'error');

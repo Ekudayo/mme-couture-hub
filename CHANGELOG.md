@@ -40,6 +40,22 @@ Notable changes to Madame Couture Hub, newest first.
   (treated as version 0).
 
 ### Fixed
+- **Client-file changes now reach the other side in realtime.** `POST
+  /clients/:id/measurements` published `client:updated` into a *conversation* room
+  (or the literal room `conv:none` when the client had no thread yet) carrying only
+  `{ clientId }`, and nothing in the SPA subscribed — so a saved measurement left an
+  open client book or client file stale. Measurements and both pattern writes now
+  publish the full private client view to the atelier's `designer:<id>` room and the
+  client's `user:<id>` room, and `public/js/realtime.js` bridges `client:updated` →
+  `realtime:client`, which the SPA already re-renders `#/clients…` on. The
+  `notifications:read` event had the same missing listener; it now clears the badge
+  in a user's other tabs.
+- **Seeded measurement history was dated in the future.** Every `measurement(…)` in
+  `server/db/seed.js` passed a *negative* day count to `timestampDaysAgo()` (negative
+  means ahead of now), so demo client files showed 2027 dates and the initial
+  consultation as the most recent set. The day counts are now positive, matching the
+  rest of the seed (`createdAt(120)`, `paidDaysAgo: 1`). Existing local
+  `data/db.json` keeps the old dates until it is regenerated (`npm run seed:reset`).
 - **A password change can no longer be silently dropped.** `PATCH /auth/profile`
   only acted when `currentPassword` was truthy, so a request that carried just
   `newPassword` answered `200` and changed nothing — and the settings screen
@@ -92,6 +108,15 @@ Notable changes to Madame Couture Hub, newest first.
   works.
 
 ### Verified
+- **Two new tests cover the realtime fix, and both fail on the previous code.**
+  `tests/platform.test.js` spies on `io.to` and asserts a saved measurement publishes
+  `client:updated` to `designer:dsg_noor` *and* `user:usr_clara` with the new record
+  in the payload — reverting `server/routes/clients.routes.js` yields
+  `actual: ['conv:conv_noor_clara'], expected: ['designer:dsg_noor', 'user:usr_clara']`.
+  `tests/client.test.js` drives `public/js/realtime.js` with a stubbed socket and
+  asserts the DOM bridge for `client:updated` and `notifications:read` — reverting
+  `realtime.js` yields `client:updated must be bridged to the DOM`. **39 tests pass**
+  (`node --test`).
 - **Four new subtests in `tests/auth.test.js` cover the fixes above: a password
   change without `currentPassword` → `422` (the old handler answered `200` and
   changed nothing), whitespace-only `phone` saves as `""` (previously `422`, old

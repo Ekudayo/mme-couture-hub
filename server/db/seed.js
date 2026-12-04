@@ -209,8 +209,8 @@ export function buildSeed() {
       inviteCodeUsed: 'NOOR-2026',
       joinedAt: createdAt(120),
       measurements: [
-        measurement(-110, { bust: 90, underbust: 74, waist: 71, hips: 98, shoulder: 39, sleeve: 59, neck: 33, backLength: 41, height: 168 }, 'Initial consultation set.', 'atelier'),
-        measurement(-2, { bust: 89, underbust: 73, waist: 70, hips: 97, shoulder: 39, sleeve: 58, neck: 33, backLength: 41, height: 168 }, 'Toile fitting adjustment: waist reduced 1cm, bust 1cm.', 'atelier'),
+        measurement(110, { bust: 90, underbust: 74, waist: 71, hips: 98, shoulder: 39, sleeve: 59, neck: 33, backLength: 41, height: 168 }, 'Initial consultation set.', 'atelier'),
+        measurement(2, { bust: 89, underbust: 73, waist: 70, hips: 97, shoulder: 39, sleeve: 58, neck: 33, backLength: 41, height: 168 }, 'Toile fitting adjustment: waist reduced 1cm, bust 1cm.', 'atelier'),
       ],
       patterns: [
         {
@@ -257,7 +257,7 @@ export function buildSeed() {
       inviteCodeUsed: 'NOOR-2026',
       joinedAt: createdAt(85),
       measurements: [
-        measurement(-60, { bust: 84, waist: 66, hips: 92, shoulder: 38, sleeve: 57, neck: 32, backLength: 40, height: 165 }, 'Initial consultation.', 'atelier'),
+        measurement(60, { bust: 84, waist: 66, hips: 92, shoulder: 38, sleeve: 57, neck: 32, backLength: 40, height: 165 }, 'Initial consultation.', 'atelier'),
       ],
       patterns: [
         {
@@ -290,8 +290,8 @@ export function buildSeed() {
       inviteCodeUsed: 'MORI-2026',
       joinedAt: createdAt(190),
       measurements: [
-        measurement(-150, { bust: 96, waist: 82, hips: 102, shoulder: 42, sleeve: 61, neck: 36, backLength: 44, height: 174 }, 'First commission.', 'atelier'),
-        measurement(-20, { bust: 95, waist: 81, hips: 101, shoulder: 42, sleeve: 61, neck: 36, backLength: 44, height: 174 }, 'Maintained after summer suit delivery.', 'client'),
+        measurement(150, { bust: 96, waist: 82, hips: 102, shoulder: 42, sleeve: 61, neck: 36, backLength: 44, height: 174 }, 'First commission.', 'atelier'),
+        measurement(20, { bust: 95, waist: 81, hips: 101, shoulder: 42, sleeve: 61, neck: 36, backLength: 44, height: 174 }, 'Maintained after summer suit delivery.', 'client'),
       ],
       patterns: [
         {

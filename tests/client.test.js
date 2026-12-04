@@ -98,7 +98,38 @@ test('server and client modules contain no stray duplicated fragments', () => {
   assert.deepEqual(offenders, [], offenders.join('\n\n'));
 });
 
+test('the realtime bridge forwards client file and read-acknowledgement events', async () => {
+  const handlers = new Map();
+  const events = [];
+  globalThis.window = {
+    io: () => ({ on: (name, handler) => handlers.set(name, handler), disconnect() {} }),
+    dispatchEvent: (event) => {
+      events.push(event);
+      return true;
+    },
+  };
+  try {
+    const { connectRealtime, disconnectRealtime } = await import('../public/js/realtime.js');
+    connectRealtime('token-123');
+
+    // A measurement or pattern version saved by the atelier reaches an open client file.
+    assert.ok(handlers.has('client:updated'), 'client:updated must be bridged to the DOM');
+    handlers.get('client:updated')({ id: 'cli_clara', name: 'Clara Beaumont' });
+    // Another tab of the same user cleared their notifications.
+    assert.ok(handlers.has('notifications:read'), 'notifications:read must be bridged to the DOM');
+    handlers.get('notifications:read')({ count: 2 });
+
+    assert.deepEqual(events.map((event) => event.type), ['realtime:client', 'realtime:notifications-read']);
+    assert.equal(events[0].detail.id, 'cli_clara');
+    assert.equal(events[1].detail.count, 2);
+    disconnectRealtime();
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test('a rejected sign-in keeps the session, an expired token does not', async () => {
+
   const store = new Map();
   globalThis.localStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),

@@ -22,6 +22,8 @@ export function connectRealtime(token) {
   socket.on('order:updated', (order) => emit('realtime:order', order));
   socket.on('order:created', (order) => emit('realtime:order', order));
   socket.on('client:new', (client) => emit('realtime:client', client));
+  socket.on('client:updated', (client) => emit('realtime:client', client));
+  socket.on('notifications:read', (payload) => emit('realtime:notifications-read', payload));
   socket.on('typing', (payload) => emit('realtime:typing', payload));
   return socket;
 }
