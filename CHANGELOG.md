@@ -13,7 +13,16 @@ Notable changes to Madame Couture Hub, newest first.
   `POST /auth/reset-password` consumes the link and returns a session payload.
   The sign-in card now has a **Forgot password?** link, and `#/reset?token=…`
   renders a "Choose a new password" form (password + confirmation).
-- **Demo delivery:** there is no mail transport in this deployment, so outside
+- **Account email delivery.** `server/lib/mailer.js` posts to the Resend HTTP API
+  with `fetch` — no dependency — and is enabled when both `RESEND_API_KEY` and
+  `MAIL_FROM` are set. `/auth/forgot-password` then emails the reset link (built
+  from `APP_ORIGIN`, or the request origin) and no longer returns the token. A
+  provider rejection surfaces as `502`; with no transport, production answers
+  `503` instead of the previous silent success.
+- **`npm run reset:password -- <email> [new-password]`** sets a password directly
+  in the store and revokes every session — the escape hatch when email cannot be
+  delivered at all.
+- **Demo delivery:** there is no mail transport by default, so outside
   production the link is returned as `resetToken` / `resetPath` and shown on
   screen marked as demo mode; in production the token is withheld.
 

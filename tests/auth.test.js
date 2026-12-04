@@ -248,4 +248,59 @@ test('authentication and role-based access control', async (t) => {
     });
     assert.equal(newPassword.status, 200);
   });
+
+  await t.test('password reset emails the link when a transport is configured', async (sub) => {
+    const sent = [];
+    const mailer = {
+      enabled: true,
+      from: 'Atelier Hub <no-reply@mme.local>',
+      async send(message) {
+        sent.push(message);
+      },
+    };
+    const mailing = await startTestServer({ mailer });
+    sub.after(() => mailing.close());
+
+    const result = await mailing.request('POST', '/auth/forgot-password', { body: { email: 'yuki@example.com' } });
+    assert.equal(result.status, 202);
+    assert.equal(result.data.resetToken, undefined, 'a real transport must not return the token to the caller');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'yuki@example.com');
+    assert.match(sent[0].subject, /reset/i);
+    assert.match(sent[0].text, /30 minutes/);
+
+    const link = sent[0].text.match(/#\/reset\?token=([A-Za-z0-9_-]+)/);
+    assert.ok(link, 'the email must carry the reset link');
+
+    const reset = await mailing.request('POST', '/auth/reset-password', {
+      body: { token: link[1], password: 'N3wPassw0rd!' },
+    });
+    assert.equal(reset.status, 200);
+  });
+
+  await t.test('production without a mail transport refuses instead of pretending', async (sub) => {
+    const mailer = {
+      enabled: false,
+      async send() {
+        throw new Error('must not be called without a transport');
+      },
+    };
+    const isolated = await startTestServer({ mailer });
+    sub.after(() => isolated.close());
+
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const known = await isolated.request('POST', '/auth/forgot-password', { body: { email: 'clara@example.com' } });
+      assert.equal(known.status, 503);
+      assert.match(known.data.error.message, /not configured/i);
+      assert.equal(known.data.resetToken, undefined);
+
+      // Unknown emails still get the neutral answer, so nothing leaks.
+      const unknown = await isolated.request('POST', '/auth/forgot-password', { body: { email: 'ghost@example.com' } });
+      assert.equal(unknown.status, 202);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
 });

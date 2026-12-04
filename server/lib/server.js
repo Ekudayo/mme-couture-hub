@@ -7,6 +7,7 @@ import { JsonStore } from '../db/store.js';
 import { buildSeed } from '../db/seed.js';
 import { authenticate } from './auth.js';
 import { errorHandler, notFound } from './errors.js';
+import { createMailer } from './mailer.js';
 import { Notifier } from './notify.js';
 import { AUTOMATION_RULES, runAutomationCycle } from './engine.js';
 import { attachRealtime } from '../realtime/socket.js';
@@ -28,6 +29,7 @@ export function createApplication(options = {}) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const store = options.store || new JsonStore({ dir: dataDir, seedFactory: buildSeed });
+  const mailer = options.mailer || createMailer();
   const app = express();
   const httpServer = http.createServer(app);
   const io = attachRealtime({ httpServer, store });
@@ -88,7 +90,7 @@ export function createApplication(options = {}) {
   // Auth surface: /api/auth/register and /login are public; /me and /profile
   // verify the bearer token themselves (see createAuthRouter) so the whole
   // router can be mounted before the global authenticate() middleware.
-  app.use('/api/auth', createAuthRouter({ store, notifier }));
+  app.use('/api/auth', createAuthRouter({ store, notifier, mailer }));
 
   const api = express.Router();
   api.use(authenticate(store));
@@ -125,6 +127,7 @@ export function createApplication(options = {}) {
     store,
     notifier,
     engine,
+    mailer,
     async start(port = config.port, { runEngine = true } = {}) {
       await new Promise((resolve, reject) => {
         const onError = (error) => {

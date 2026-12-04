@@ -11,6 +11,7 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed:reset": "node scripts/reset.js",
+    "reset:password": "node scripts/reset-password.js",
     "test": "node --test"
   },
   "dependencies": {

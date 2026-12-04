@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import { config } from '../config.js';
 import { hashPassword, logAuthEvent, logAuthFailure, publicUser, signToken, verifyPassword, verifyTokenResult } from '../lib/auth.js';
 import { ApiError, asyncRoute, conflict, unauthorized } from '../lib/errors.js';
+import { createMailer } from '../lib/mailer.js';
 import { ensureConversation, postMessage } from '../lib/messaging.js';
 import { findResetToken, issueResetToken, markResetTokenUsed, RESET_TTL_MS } from '../lib/passwordReset.js';
 import { email as validateEmail, oneOf, optionalStr, required, str } from '../lib/validate.js';
@@ -31,8 +33,11 @@ function sessionPayload(store, user) {
   };
 }
 
-export function createAuthRouter({ store, notifier }) {
+export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
   const router = express.Router();
+  // Injected by createApplication (and by tests); defaults to the env-driven
+  // Resend transport so a bare createAuthRouter() still behaves sensibly.
+  const accountMailer = mailer;
 
   // Lightweight brute-force protection for sign-in attempts.
   const attempts = new Map();
@@ -247,7 +252,7 @@ export function createAuthRouter({ store, notifier }) {
 
   router.post(
     '/forgot-password',
-    asyncRoute((req, res) => {
+    asyncRoute(async (req, res) => {
       required(req.body, ['email']);
       const email = validateEmail(req.body.email);
       const key = `${req.ip}:${email}`;
@@ -267,13 +272,45 @@ export function createAuthRouter({ store, notifier }) {
         return res.status(202).json(payload);
       }
 
-      const { token, expiresAt } = issueResetToken(store, user);
-      logAuthEvent(req, 202, `password reset link issued for ${email} (expires ${expiresAt})`);
-      if (process.env.NODE_ENV !== 'production') {
-        // Demo delivery only; a production build would send this by mail instead.
-        payload.resetToken = token;
-        payload.resetPath = `#/reset?token=${encodeURIComponent(token)}`;
+      if (!accountMailer.enabled && process.env.NODE_ENV === 'production') {
+        // Never pretend an email went out: with no transport the user would wait
+        // for a message that cannot arrive.
+        throw new ApiError(
+          503,
+          'Password email delivery is not configured on this server. Contact the platform administrator.',
+        );
       }
+
+      const { token, expiresAt } = issueResetToken(store, user);
+      const origin = config.appOrigin || `${req.protocol}://${req.get('host')}`;
+      const resetUrl = `${origin}/#/reset?token=${encodeURIComponent(token)}`;
+
+      if (accountMailer.enabled) {
+        try {
+          await accountMailer.send({
+            to: email,
+            subject: 'Reset your Madame Couture Hub password',
+            text: [
+              `A password reset was requested for ${email}.`,
+              '',
+              'Open this link within 30 minutes to choose a new password:',
+              resetUrl,
+              '',
+              'If you did not request this, you can ignore this email — the link expires on its own.',
+            ].join('\n'),
+          });
+        } catch (error) {
+          console.error('[mail] password reset delivery failed:', error.message);
+          throw new ApiError(502, 'We could not send the reset email right now. Please try again shortly.');
+        }
+        logAuthEvent(req, 202, `password reset email sent to ${email} (expires ${expiresAt})`);
+        return res.status(202).json(payload);
+      }
+
+      // Demo delivery: no transport configured and not production.
+      logAuthEvent(req, 202, `password reset link issued for ${email} (expires ${expiresAt})`);
+      payload.resetToken = token;
+      payload.resetPath = `#/reset?token=${encodeURIComponent(token)}`;
       return res.status(202).json(payload);
     }),
   );

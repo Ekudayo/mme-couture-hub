@@ -64,6 +64,9 @@ Copy `.env.example` to `.env`:
 | `UPLOADS_DIR` | `./uploads` | Uploaded reference images |
 | `ENGINE_INTERVAL_MS` | `60000` | Automation cycle frequency |
 | `CURRENCY` | `USD` | Default display currency |
+| `RESEND_API_KEY` | — | Resend API key for account email (password resets) |
+| `MAIL_FROM` | — | Sender for account email, e.g. `Atelier Hub <no-reply@yourdomain.com>` — must be a verified Resend sender |
+| `APP_ORIGIN` | request origin | Absolute base URL used in reset links, e.g. `https://hub.example.com` |
 
 ## Scripts
 
@@ -73,6 +76,7 @@ Copy `.env.example` to `.env`:
 | `npm run dev` | Run with `--watch` auto restart |
 | `npm test` | Full test suite (`node --test`) |
 | `npm run seed:reset` | Delete the store and uploaded files; reseeds on next boot |
+| `npm run reset:password -- <email> [new-password]` | Set a password directly in the store and revoke every session — the escape hatch when email is unavailable |
 
 ## Project layout
 
@@ -88,7 +92,9 @@ server/
   lib/messaging.js      Single write path for messages + system milestones
   lib/notify.js         Notification persistence + socket push
   lib/analytics.js      Platform metrics, pipeline, bottlenecks, leaderboards
-  lib/auth.js           bcrypt + JWT + role guards
+  lib/auth.js           bcrypt + JWT + role guards, session token versions
+  lib/passwordReset.js  Single-use, hashed, 30-minute reset links
+  lib/mailer.js         Resend transport over fetch (no dependency) + demo fallback
   routes/               auth, designers, portfolio, clients, orders,
                         conversations, collections, notifications, dashboard,
                         uploads, admin
@@ -117,7 +123,8 @@ argument as a module entry point and fails with `MODULE_NOT_FOUND`.
 - All tenant data is authorised on the server — the client UI never receives records from another atelier.
 - Uploads accept only PNG/JPEG/WEBP/GIF up to 4 MB and are stored with generated filenames.
 - Messages are rendered with HTML escaping; URLs are restricted to local `/uploads/` and `/media/` paths.
-- **No mail transport is configured.** Outside production the reset link is returned by the API and rendered on screen (labelled as demo mode); in production the token is withheld, so a mail provider must be added before recovery works there.
+- **Account email:** password resets are delivered through the [Resend](https://resend.com) HTTP API when `RESEND_API_KEY` and `MAIL_FROM` are set (no npm dependency — it uses `fetch`). Without them, outside production the link is returned by the API and rendered on screen (labelled demo mode), and in production the endpoint answers `503 Password email delivery is not configured` instead of pretending an email went out. A provider rejection surfaces as `502`.
+- `npm run reset:password -- <email>` sets a password directly against the store for when email is not available at all; it also revokes every session.
 
 ## Deployment
 

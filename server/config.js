@@ -36,4 +36,12 @@ export const config = {
   engineIntervalMs: Number(process.env.ENGINE_INTERVAL_MS || 60000),
   defaultCurrency: process.env.CURRENCY || 'USD',
   maxUploadBytes: 4 * 1024 * 1024,
+  // Account email. Without both RESEND_API_KEY and MAIL_FROM no mail can be sent;
+  // password recovery then falls back to demo delivery outside production and
+  // refuses with 503 in production instead of claiming an email went out.
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  mailFrom: process.env.MAIL_FROM || '',
+  // Absolute URL used to build reset links (e.g. https://hub.example.com).
+  // Falls back to the request origin when unset.
+  appOrigin: process.env.APP_ORIGIN || '',
 };

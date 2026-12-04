@@ -28,6 +28,7 @@ export function asyncRoute(handler) {
 export function errorHandler(error, req, res, next) {
   if (res.headersSent) return next(error);
   const status = Number(error.status) || 500;
+  const expose = status !== 500;
   if (status >= 500) {
     console.error(`[api] ${req.method} ${req.originalUrl} failed:`, error);
   } else if (status !== 401 && process.env.NODE_ENV !== 'test') {
@@ -39,7 +40,9 @@ export function errorHandler(error, req, res, next) {
   }
   res.status(status).json({
     error: {
-      message: status >= 500 ? 'Something went wrong on our side.' : error.message,
+      // 500 hides internals; deliberate 502/503 explain an operational problem
+      // (e.g. "mail is not configured") and must reach the user verbatim.
+      message: expose ? error.message : 'Something went wrong on our side.',
       details: error.details || undefined,
     },
   });

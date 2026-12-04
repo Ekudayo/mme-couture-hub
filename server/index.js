@@ -51,6 +51,12 @@ if (isCli) {
       }
       console.log('');
       console.log('  Atelier invite codes: NOOR-2026 · MORI-2026');
+      console.log(
+        '  Account email:',
+        application.mailer.enabled
+          ? `Resend · from ${application.mailer.from}`
+          : 'disabled — reset links are shown on screen (set RESEND_API_KEY + MAIL_FROM to send real email)',
+      );
       console.log('  Automation engine:', `${AUTOMATION_RULES.length} rules`, `· every ${Math.round(config.engineIntervalMs / 1000)}s`);
       console.log('');
     })

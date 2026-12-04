@@ -8,11 +8,12 @@ process.env.NODE_ENV = 'test';
 
 export const PASSWORD = 'Passw0rd!23';
 
-export async function startTestServer() {
+export async function startTestServer(options = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'mme-hub-test-'));
   const application = createApplication({
     dataDir: path.join(dir, 'data'),
     uploadsDir: path.join(dir, 'uploads'),
+    ...options,
   });
   const port = await application.start(0, { runEngine: false });
   const base = `http://127.0.0.1:${port}`;
