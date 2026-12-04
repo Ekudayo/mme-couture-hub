@@ -27,6 +27,10 @@ Notable changes to Madame Couture Hub, newest first.
   screen marked as demo mode; in production the token is withheld.
 
 ### Security
+- **Sign-in timing no longer reveals which emails are registered.** bcrypt only
+  ran for real accounts, so an unknown address answered measurably faster than a
+  wrong password; a miss is now padded with a throwaway comparison against a
+  decoy hash, keeping both paths equally slow (`burnPasswordComparison`).
 - **Password changes revoke every existing session.** Users carry a
   `tokenVersion` that is included in the JWT (`tv`); a reset or an in-app
   password change bumps it, so any older token — other devices included — now
@@ -36,6 +40,16 @@ Notable changes to Madame Couture Hub, newest first.
   (treated as version 0).
 
 ### Fixed
+- **A password change can no longer be silently dropped.** `PATCH /auth/profile`
+  only acted when `currentPassword` was truthy, so a request that carried just
+  `newPassword` answered `200` and changed nothing — and the settings screen
+  toasted "Password updated." Both halves are now required (`422` naming the
+  missing field), and whitespace-only `phone`/`title` values are trimmed, so
+  clearing the phone field saves as empty instead of failing
+  `422 phone must be at least 1 characters`.
+- **A customer's profile edit now reaches their atelier.** The client book renders
+  the `clients` row, which kept the name and phone captured at registration;
+  `PATCH /auth/profile` now mirrors `name`/`phone` onto the linked client record.
 - **A rejected sign-in no longer masquerades as an expired session.**
   `public/js/api.js` treated *any* `401` as "session expired": it cleared the
   session and fired `auth:expired`, which re-rendered the sign-in screen, dropped
@@ -57,6 +71,11 @@ Notable changes to Madame Couture Hub, newest first.
   `req.actor`. Mounting order is unchanged.
 
 ### Changed
+- **One throttle helper for sign-in and password reset.** The two copy-pasted
+  attempt maps in `server/routes/auth.routes.js` are now a single
+  `createAttemptLimiter({ windowMs, max, message })`; records are dropped when
+  their window lapses (pruned in bulk past 1 000 keys) instead of accumulating
+  for the life of the process.
 - **Auth and validation rejections are now visible in the server terminal.**
   Failed sign-ins log `[auth] 401 <reason> · POST /api/auth/login`, separating
   "no account for that email" from "wrong password for existing account";
@@ -73,6 +92,15 @@ Notable changes to Madame Couture Hub, newest first.
   works.
 
 ### Verified
+- **Four new subtests in `tests/auth.test.js` cover the fixes above: a password
+  change without `currentPassword` → `422` (the old handler answered `200` and
+  changed nothing), whitespace-only `phone` saves as `""` (previously `422`, old
+  number kept), a customer rename/phone update lands on the `clients` row their
+  atelier sees, and eight bad sign-ins plus five reset requests still trip the
+  `429` throttles. Stashing `server/routes/auth.routes.js` to its previous
+  revision fails the first three (`200 !== 422`, `422 !== 200`,
+  `'Clara Beaumont' !== 'Clara Beaumont-Noor'`) and passes with the fix;
+  **37 tests pass** (`node --test`).
 - `tests/auth.test.js` gained two subtests: session refresh (valid token → `200`
   with designer context plus unread count; anonymous or tampered token → `401`)
   and profile updates (`name`/`phone`/`title` patch, wrong current password →

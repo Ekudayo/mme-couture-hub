@@ -22,6 +22,61 @@ const inviteCodeFor = (name) => {
   return `${base}-${new Date().getFullYear()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 };
 
+/**
+ * Fixed-window attempt limiter shared by sign-in and password-reset.
+ *
+ * A key is forgotten as soon as its window lapses, so the map stays bounded by
+ * live attempts instead of growing for the whole life of the process (rotating
+ * IP/email pairs would otherwise leak memory indefinitely).
+ */
+function createAttemptLimiter({ windowMs, max, message }) {
+  const records = new Map();
+  const isExpired = (record, now) => !record || now - record.firstAt > windowMs;
+
+  function prune(now) {
+    if (records.size < 1000) return;
+    for (const [key, record] of records) {
+      if (isExpired(record, now)) records.delete(key);
+    }
+  }
+
+  return {
+    check(key) {
+      const record = records.get(key);
+      if (!record) return;
+      const now = Date.now();
+      if (now - record.firstAt > windowMs) {
+        records.delete(key);
+        return;
+      }
+      if (record.count >= max) throw new ApiError(429, message);
+    },
+    fail(key) {
+      const now = Date.now();
+      const record = records.get(key);
+      if (isExpired(record, now)) {
+        prune(now);
+        records.set(key, { firstAt: now, count: 1 });
+        return;
+      }
+      record.count += 1;
+    },
+    reset(key) {
+      records.delete(key);
+    },
+  };
+}
+
+// bcrypt is deliberately slow, so a probe for an unknown email is padded with a
+// throwaway comparison: otherwise "no account" answers faster than "wrong
+// password" and the timing difference reveals which addresses are registered.
+// The decoy hash is minted once, on the first failed sign-in.
+let decoyHash = null;
+function burnPasswordComparison(password) {
+  if (!decoyHash) decoyHash = hashPassword(crypto.randomBytes(24).toString('hex'));
+  verifyPassword(password, decoyHash);
+}
+
 function sessionPayload(store, user) {
   const designer = user.designerId ? store.get('designers', user.designerId) : null;
   const client = store.find('clients', (row) => row.userId === user.id);
@@ -39,29 +94,17 @@ export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
   // Resend transport so a bare createAuthRouter() still behaves sensibly.
   const accountMailer = mailer;
 
-  // Lightweight brute-force protection for sign-in attempts.
-  const attempts = new Map();
-  const WINDOW_MS = 15 * 60 * 1000;
-  const MAX_ATTEMPTS = 8;
-  function guardAttempts(key) {
-    const record = attempts.get(key);
-    if (!record) return;
-    if (Date.now() - record.firstAt > WINDOW_MS) {
-      attempts.delete(key);
-      return;
-    }
-    if (record.count >= MAX_ATTEMPTS) {
-      throw new ApiError(429, 'Too many sign-in attempts. Please wait 15 minutes and try again.');
-    }
-  }
-  function recordFailure(key) {
-    const record = attempts.get(key);
-    if (!record || Date.now() - record.firstAt > WINDOW_MS) {
-      attempts.set(key, { firstAt: Date.now(), count: 1 });
-    } else {
-      record.count += 1;
-    }
-  }
+  // Lightweight brute-force protection for sign-in and reset requests.
+  const signInLimiter = createAttemptLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 8,
+    message: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
+  });
+  const resetLimiter = createAttemptLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: 'Too many reset requests. Please wait 15 minutes and try again.',
+  });
 
   router.post(
     '/register',
@@ -199,14 +242,20 @@ export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
       required(req.body, ['email', 'password']);
       const email = validateEmail(req.body.email);
       const key = `${req.ip}:${email}`;
-      guardAttempts(key);
+      signInLimiter.check(key);
       const user = store.find('users', (row) => row.email === email);
       // Registration stores `str()`-trimmed passwords, so trim here too: a
       // pasted password with a trailing space/newline must still match.
       const password = String(req.body.password ?? '').trim();
-      if (!user || !verifyPassword(password, user.passwordHash)) {
-        recordFailure(key);
-        logAuthFailure(req, user ? 'wrong password for existing account' : 'no account for that email');
+      if (!user) {
+        burnPasswordComparison(password);
+        signInLimiter.fail(key);
+        logAuthFailure(req, 'no account for that email');
+        throw unauthorized('Email or password is incorrect.');
+      }
+      if (!verifyPassword(password, user.passwordHash)) {
+        signInLimiter.fail(key);
+        logAuthFailure(req, 'wrong password for existing account');
         throw unauthorized('Email or password is incorrect.');
       }
       if (user.role === 'designer') {
@@ -214,41 +263,18 @@ export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
         if (!designer) throw unauthorized('This atelier profile is no longer available.');
         if (designer.status === 'suspended') throw new ApiError(403, 'This atelier is suspended. Contact the platform administrator.');
       }
-      attempts.delete(key);
+      signInLimiter.reset(key);
       store.update('users', user.id, { lastLoginAt: new Date().toISOString() });
       res.json(sessionPayload(store, user));
     }),
   );
 
   // --- Password recovery ------------------------------------------------------
-  // This deployment has no mail transport (README › Production hardening), so
-  // outside production the single-use link is returned to the caller and shown
-  // on screen. In production the response carries only the generic message —
-  // the token is withheld until a real mailer is wired up.
-  const resetAttempts = new Map();
-  const RESET_WINDOW_MS = 15 * 60 * 1000;
-  const MAX_RESET_ATTEMPTS = 5;
-
-  function guardResetAttempts(key) {
-    const record = resetAttempts.get(key);
-    if (!record) return;
-    if (Date.now() - record.firstAt > RESET_WINDOW_MS) {
-      resetAttempts.delete(key);
-      return;
-    }
-    if (record.count >= MAX_RESET_ATTEMPTS) {
-      throw new ApiError(429, 'Too many reset requests. Please wait 15 minutes and try again.');
-    }
-  }
-
-  function recordResetAttempt(key) {
-    const record = resetAttempts.get(key);
-    if (!record || Date.now() - record.firstAt > RESET_WINDOW_MS) {
-      resetAttempts.set(key, { firstAt: Date.now(), count: 1 });
-    } else {
-      record.count += 1;
-    }
-  }
+  // The single-use link goes out by mail whenever a transport is configured.
+  // Without one, production refuses with 503 instead of claiming an email was
+  // sent, and outside production the token is returned so the sign-in screen
+  // can show the link as a demo. Reset requests are throttled by `resetLimiter`
+  // (declared above), keyed like sign-in so one address cannot spam a mailbox.
 
   router.post(
     '/forgot-password',
@@ -256,8 +282,8 @@ export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
       required(req.body, ['email']);
       const email = validateEmail(req.body.email);
       const key = `${req.ip}:${email}`;
-      guardResetAttempts(key);
-      recordResetAttempt(key);
+      resetLimiter.check(key);
+      resetLimiter.fail(key);
 
       // Identical body whether or not the account exists: no enumeration.
       const payload = {
@@ -367,7 +393,7 @@ export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
     next();
   }
 
-  router.get('/me', requireUser, (req, res, next) => {
+  router.get('/me', requireUser, (req, res) => {
     const payload = sessionPayload(store, req.user);
     payload.unreadNotifications = store.count(
       'notifications',
@@ -380,21 +406,44 @@ export function createAuthRouter({ store, notifier, mailer = createMailer() }) {
     '/profile',
     requireUser,
     (req, res) => {
+      const body = req.body || {};
       const patch = {};
-      if (req.body.name) patch.name = str(req.body.name, { name: 'name', min: 2, max: 80 });
-      if (req.body.phone !== undefined) patch.phone = optionalStr(req.body.phone, { name: 'phone', max: 32 });
-      if (req.body.title) patch.title = str(req.body.title, { name: 'title', max: 80 });
-      if (req.body.currentPassword) {
-        required(req.body, ['newPassword']);
-        if (!verifyPassword(String(req.body.currentPassword).trim(), req.user.passwordHash)) {
+      if (body.name) patch.name = str(body.name, { name: 'name', min: 2, max: 80 });
+      if (body.phone !== undefined) {
+        // Whitespace-only input means "clear it": letting `str()` see '   '
+        // would answer 422 ("phone must be at least 1 characters") and keep the
+        // old number, which looks like a save failure to the user.
+        const phone = typeof body.phone === 'string' ? body.phone.trim() : body.phone;
+        patch.phone = phone ? str(phone, { name: 'phone', max: 32 }) : '';
+      }
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      if (title) patch.title = str(title, { name: 'title', max: 80 });
+      if (body.currentPassword !== undefined || body.newPassword !== undefined) {
+        // Both halves are required: a lone `newPassword` used to be ignored and
+        // still answered 200, so the settings screen reported a password change
+        // that never happened.
+        required(body, ['currentPassword', 'newPassword']);
+        if (!verifyPassword(String(body.currentPassword).trim(), req.user.passwordHash)) {
           throw new ApiError(422, 'Current password is incorrect.');
         }
-        patch.passwordHash = hashPassword(str(req.body.newPassword, { name: 'new password', min: 8, max: 128 }));
+        patch.passwordHash = hashPassword(str(body.newPassword, { name: 'new password', min: 8, max: 128 }));
         // Revoke every existing session (other devices included) and hand this
         // caller a fresh token below so they stay signed in.
         patch.tokenVersion = (req.user.tokenVersion || 0) + 1;
       }
       const updated = store.update('users', req.user.id, patch);
+      // The atelier's client book renders the `clients` row, not the user row,
+      // so a customer's rename or new phone number has to be mirrored or the
+      // designer keeps seeing the details captured at registration.
+      if (updated.role === 'customer' && (patch.name !== undefined || patch.phone !== undefined)) {
+        const linked = store.find('clients', (row) => row.userId === updated.id);
+        if (linked) {
+          const mirror = {};
+          if (patch.name !== undefined) mirror.name = updated.name;
+          if (patch.phone !== undefined) mirror.phone = updated.phone;
+          store.update('clients', linked.id, mirror);
+        }
+      }
       const response = { user: publicUser(updated) };
       if (patch.passwordHash) response.token = signToken(updated);
       res.json(response);

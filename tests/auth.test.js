@@ -303,4 +303,106 @@ test('authentication and role-based access control', async (t) => {
       process.env.NODE_ENV = previous;
     }
   });
+
+  await t.test('a password change demands the current password', async () => {
+    // Half a request used to answer 200 and silently change nothing.
+    const registration = await server.request('POST', '/auth/register', {
+      body: {
+        role: 'designer',
+        name: 'Credential Keeper',
+        email: 'credential-keeper@example.com',
+        password: PASSWORD,
+        atelierName: 'Credential Atelier',
+      },
+    });
+    assert.equal(registration.status, 201);
+    const { token } = registration.data;
+
+    const halfRequest = await server.request('PATCH', '/auth/profile', {
+      token,
+      body: { newPassword: 'HalvesOnly!23' },
+    });
+    assert.equal(halfRequest.status, 422);
+    assert.match(halfRequest.data.error.message, /currentPassword/);
+
+    const currentOnly = await server.request('PATCH', '/auth/profile', {
+      token,
+      body: { currentPassword: PASSWORD },
+    });
+    assert.equal(currentOnly.status, 422);
+    assert.match(currentOnly.data.error.message, /newPassword/);
+
+    // Nothing was applied: the old password still signs in, the offered one does not.
+    const stillWorks = await server.request('POST', '/auth/login', {
+      body: { email: 'credential-keeper@example.com', password: PASSWORD },
+    });
+    assert.equal(stillWorks.status, 200);
+    const neverApplied = await server.request('POST', '/auth/login', {
+      body: { email: 'credential-keeper@example.com', password: 'HalvesOnly!23' },
+    });
+    assert.equal(neverApplied.status, 401);
+  });
+
+  await t.test('clearing an optional profile field saves instead of failing', async () => {
+    const clara = await server.login('clara@example.com');
+    // Whitespace-only used to reach `str()` and answer 422 "phone must be at
+    // least 1 characters", leaving the old number in place.
+    const cleared = await server.request('PATCH', '/auth/profile', {
+      token: clara.token,
+      body: { phone: '   ' },
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.user.phone, '');
+
+    const saved = await server.request('PATCH', '/auth/profile', {
+      token: clara.token,
+      body: { phone: '+33 6 55 44 33 22' },
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.user.phone, '+33 6 55 44 33 22');
+  });
+
+  await t.test('a customer profile edit reaches the atelier client book', async () => {
+    const clara = await server.login('clara@example.com');
+    const renamed = await server.request('PATCH', '/auth/profile', {
+      token: clara.token,
+      body: { name: 'Clara Beaumont-Noor', phone: '+33 6 55 44 33 22' },
+    });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.data.user.name, 'Clara Beaumont-Noor');
+
+    // The client book renders the `clients` row, which used to keep the values
+    // captured at registration.
+    const noor = await server.login('amelie@atelier-noor.com');
+    const clients = await server.request('GET', '/clients', { token: noor.token });
+    const row = clients.data.clients.find((client) => client.id === 'cli_clara');
+    assert.equal(row.name, 'Clara Beaumont-Noor');
+    assert.equal(row.phone, '+33 6 55 44 33 22');
+  });
+
+  await t.test('repeated sign-in and reset requests are throttled', async () => {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const failure = await server.request('POST', '/auth/login', {
+        body: { email: 'throttle-probe@example.com', password: `wrong-${attempt}` },
+      });
+      assert.equal(failure.status, 401);
+    }
+    const locked = await server.request('POST', '/auth/login', {
+      body: { email: 'throttle-probe@example.com', password: PASSWORD },
+    });
+    assert.equal(locked.status, 429);
+    assert.match(locked.data.error.message, /Too many sign-in attempts/);
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const requested = await server.request('POST', '/auth/forgot-password', {
+        body: { email: 'reset-probe@example.com' },
+      });
+      assert.equal(requested.status, 202);
+    }
+    const blocked = await server.request('POST', '/auth/forgot-password', {
+      body: { email: 'reset-probe@example.com' },
+    });
+    assert.equal(blocked.status, 429);
+    assert.match(blocked.data.error.message, /Too many reset requests/);
+  });
 });
