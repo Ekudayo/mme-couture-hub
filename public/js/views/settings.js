@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, setSession } from '../api.js';
 import { copyText, esc, icon, openModal, toast } from '../ui.js';
 
 export async function renderSettings(root, ctx) {
@@ -121,7 +121,10 @@ export async function renderSettings(root, ctx) {
     errorBox.hidden = true;
     const data = Object.fromEntries(new FormData(passwordForm).entries());
     try {
-      await api.patch('/auth/profile', data);
+      const payload = await api.patch('/auth/profile', data);
+      // Changing the password revokes every existing session server-side, so
+      // store the freshly issued token before the next request runs.
+      setSession(payload);
       toast('Password updated.', 'success');
       passwordForm.reset();
     } catch (error) {

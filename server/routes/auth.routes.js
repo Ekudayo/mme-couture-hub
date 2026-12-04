@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { hashPassword, logAuthFailure, publicUser, signToken, verifyPassword, verifyTokenResult } from '../lib/auth.js';
+import { hashPassword, logAuthEvent, logAuthFailure, publicUser, signToken, verifyPassword, verifyTokenResult } from '../lib/auth.js';
 import { ApiError, asyncRoute, conflict, unauthorized } from '../lib/errors.js';
 import { ensureConversation, postMessage } from '../lib/messaging.js';
+import { findResetToken, issueResetToken, markResetTokenUsed, RESET_TTL_MS } from '../lib/passwordReset.js';
 import { email as validateEmail, oneOf, optionalStr, required, str } from '../lib/validate.js';
 import { clientView, designerView } from '../lib/views.js';
 import { rooms } from '../lib/rooms.js';
@@ -214,6 +215,89 @@ export function createAuthRouter({ store, notifier }) {
     }),
   );
 
+  // --- Password recovery ------------------------------------------------------
+  // This deployment has no mail transport (README › Production hardening), so
+  // outside production the single-use link is returned to the caller and shown
+  // on screen. In production the response carries only the generic message —
+  // the token is withheld until a real mailer is wired up.
+  const resetAttempts = new Map();
+  const RESET_WINDOW_MS = 15 * 60 * 1000;
+  const MAX_RESET_ATTEMPTS = 5;
+
+  function guardResetAttempts(key) {
+    const record = resetAttempts.get(key);
+    if (!record) return;
+    if (Date.now() - record.firstAt > RESET_WINDOW_MS) {
+      resetAttempts.delete(key);
+      return;
+    }
+    if (record.count >= MAX_RESET_ATTEMPTS) {
+      throw new ApiError(429, 'Too many reset requests. Please wait 15 minutes and try again.');
+    }
+  }
+
+  function recordResetAttempt(key) {
+    const record = resetAttempts.get(key);
+    if (!record || Date.now() - record.firstAt > RESET_WINDOW_MS) {
+      resetAttempts.set(key, { firstAt: Date.now(), count: 1 });
+    } else {
+      record.count += 1;
+    }
+  }
+
+  router.post(
+    '/forgot-password',
+    asyncRoute((req, res) => {
+      required(req.body, ['email']);
+      const email = validateEmail(req.body.email);
+      const key = `${req.ip}:${email}`;
+      guardResetAttempts(key);
+      recordResetAttempt(key);
+
+      // Identical body whether or not the account exists: no enumeration.
+      const payload = {
+        ok: true,
+        message: 'If an account exists for that email, a reset link has been issued.',
+        expiresInMinutes: Math.round(RESET_TTL_MS / 60000),
+      };
+
+      const user = store.find('users', (row) => row.email === email);
+      if (!user) {
+        logAuthEvent(req, 202, 'password reset requested for an unknown email');
+        return res.status(202).json(payload);
+      }
+
+      const { token, expiresAt } = issueResetToken(store, user);
+      logAuthEvent(req, 202, `password reset link issued for ${email} (expires ${expiresAt})`);
+      if (process.env.NODE_ENV !== 'production') {
+        // Demo delivery only; a production build would send this by mail instead.
+        payload.resetToken = token;
+        payload.resetPath = `#/reset?token=${encodeURIComponent(token)}`;
+      }
+      return res.status(202).json(payload);
+    }),
+  );
+
+  router.post(
+    '/reset-password',
+    asyncRoute((req, res) => {
+      required(req.body, ['token', 'password']);
+      const token = str(req.body.token, { name: 'reset token', min: 20, max: 200 });
+      const password = str(req.body.password, { name: 'password', min: 8, max: 128 });
+      const found = findResetToken(store, token);
+      if (!found) throw new ApiError(400, 'This reset link is invalid or has expired. Request a new one.');
+
+      const updated = store.update('users', found.user.id, {
+        passwordHash: hashPassword(password),
+        tokenVersion: (found.user.tokenVersion || 0) + 1,
+        lastLoginAt: new Date().toISOString(),
+      });
+      markResetTokenUsed(store, found.row);
+      logAuthEvent(req, 200, `password reset completed for ${found.user.email}`);
+      res.json(sessionPayload(store, updated));
+    }),
+  );
+
   // Resolves the bearer token for the identity routes. They are mounted before
   // the global authenticate() middleware (so /register and /login stay public),
   // which means req.user is not populated yet when these handlers run.
@@ -229,6 +313,10 @@ export function createAuthRouter({ store, notifier }) {
     const user = store.get('users', payload.sub);
     if (!user) {
       logAuthFailure(req, 'session user no longer exists');
+      return next(unauthorized('This session is no longer valid. Please sign in again.'));
+    }
+    if (Number(payload.tv || 0) !== Number(user.tokenVersion || 0)) {
+      logAuthFailure(req, 'session revoked by a later password change');
       return next(unauthorized('This session is no longer valid. Please sign in again.'));
     }
     req.user = user;
@@ -261,13 +349,18 @@ export function createAuthRouter({ store, notifier }) {
       if (req.body.title) patch.title = str(req.body.title, { name: 'title', max: 80 });
       if (req.body.currentPassword) {
         required(req.body, ['newPassword']);
-        if (!verifyPassword(String(req.body.currentPassword), req.user.passwordHash)) {
+        if (!verifyPassword(String(req.body.currentPassword).trim(), req.user.passwordHash)) {
           throw new ApiError(422, 'Current password is incorrect.');
         }
         patch.passwordHash = hashPassword(str(req.body.newPassword, { name: 'new password', min: 8, max: 128 }));
+        // Revoke every existing session (other devices included) and hand this
+        // caller a fresh token below so they stay signed in.
+        patch.tokenVersion = (req.user.tokenVersion || 0) + 1;
       }
       const updated = store.update('users', req.user.id, patch);
-      res.json({ user: publicUser(updated) });
+      const response = { user: publicUser(updated) };
+      if (patch.passwordHash) response.token = signToken(updated);
+      res.json(response);
     },
   );
 

@@ -9,7 +9,9 @@ All endpoints are JSON under `/api`. Authenticated routes require `Authorization
 | POST | `/auth/register` | public | `role: designer` (creates pending atelier + invite code) or `role: customer` (requires `inviteCode`) |
 | POST | `/auth/login` | public | Returns `{ token, user, designer, client }` |
 | GET | `/auth/me` | any | Session payload + unread notification count |
-| PATCH | `/auth/profile` | any | Name/phone/title or password change (`currentPassword`, `newPassword`) |
+| PATCH | `/auth/profile` | any | Name/phone/title or password change (`currentPassword`, `newPassword`). A password change bumps the token version, revokes every existing session and returns a replacement `token` |
+| POST | `/auth/forgot-password` | public | `{ email }` → `202` with the same body whether or not the account exists. Issues a single-use 30-minute link; outside production the link is also returned as `resetToken` / `resetPath` because no mail transport is configured |
+| POST | `/auth/reset-password` | public | `{ token, password }` → rotates the password, consumes the link, revokes every existing session and returns a session payload (`token`, `user`, `designer`, `client`) |
 
 ## Dashboard
 

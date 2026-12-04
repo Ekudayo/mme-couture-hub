@@ -31,7 +31,7 @@ export function clearSession() {
 // Public endpoints: a 401 from these means "wrong credentials", never "your
 // session expired". Treating it as an expiry would clear the session and
 // re-render the sign-in screen, wiping the form and the server's message.
-const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register']);
+const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/forgot-password', '/auth/reset-password']);
 
 async function request(path, { method = 'GET', body, quiet = false } = {}) {
   const headers = {};

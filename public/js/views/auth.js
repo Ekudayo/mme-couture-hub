@@ -7,14 +7,41 @@ const demoAccounts = [
   { label: 'Client · Clara', email: 'clara@example.com' },
 ];
 
-export function renderAuth(root, { onAuthenticated }) {
-  const view = { tab: 'login', role: 'customer', busy: false };
+export function renderAuth(root, { onAuthenticated, resetToken = null } = {}) {
+  const view = {
+    tab: resetToken ? 'reset' : 'login',
+    role: 'customer',
+    busy: false,
+    resetToken,
+    notice: null,
+  };
   root.innerHTML = '';
   const shell = document.createElement('div');
   shell.className = 'auth-shell';
   root.appendChild(shell);
 
+  const copyByTab = {
+    login: { title: 'Enter the atelier', lede: 'Sign in to your dashboard, orders and client conversations.' },
+    register: { title: 'Open a new account', lede: 'Join as an atelier or as a private client with your invite code.' },
+    forgot: {
+      title: 'Reset your password',
+      lede: 'Enter the email on your account and we will issue a single-use link that expires in 30 minutes.',
+    },
+    reset: {
+      title: 'Choose a new password',
+      lede: 'Single-use link, valid for 30 minutes. Saving the new password signs you in and ends every other session.',
+    },
+  };
+  const notesByTab = {
+    login: 'Sessions last 12 hours. Atelier access is scoped to your own house.',
+    register: 'By joining you agree to keep client measurements and pattern data confidential.',
+    forgot: 'For privacy we never reveal whether an email is registered.',
+    reset: 'A reset ends every other signed-in device for this account.',
+  };
+  const submitLabels = { login: 'Sign in', register: 'Create my account', forgot: 'Send reset link', reset: 'Save password' };
+
   const draw = () => {
+    const copy = copyByTab[view.tab];
     shell.innerHTML = `
       <section class="auth-hero">
         <div>
@@ -38,12 +65,16 @@ export function renderAuth(root, { onAuthenticated }) {
       </section>
       <section class="auth-panel">
         <div class="auth-card">
-          <h2>${view.tab === 'login' ? 'Enter the atelier' : 'Open a new account'}</h2>
-          <p>${view.tab === 'login' ? 'Sign in to your dashboard, orders and client conversations.' : 'Join as an atelier or as a private client with your invite code.'}</p>
-          <div class="tabs">
+          <h2>${copy.title}</h2>
+          <p>${copy.lede}</p>
+          ${
+            view.tab === 'login' || view.tab === 'register'
+              ? `<div class="tabs">
             <button type="button" class="tab ${view.tab === 'login' ? 'active' : ''}" data-tab="login">Sign in</button>
             <button type="button" class="tab ${view.tab === 'register' ? 'active' : ''}" data-tab="register">Create account</button>
-          </div>
+          </div>`
+              : ''
+          }
           <form id="auth-form" novalidate>
             ${
               view.tab === 'register'
@@ -60,15 +91,31 @@ export function renderAuth(root, { onAuthenticated }) {
                   </div>`
                 : ''
             }
-            <div class="field">
+            ${
+              view.tab === 'reset'
+                ? ''
+                : `<div class="field">
               <label for="email">Email address</label>
               <input id="email" name="email" type="email" autocomplete="email" placeholder="you@atelier.com" required />
-            </div>
-            <div class="field">
-              <label for="password">Password</label>
+            </div>`
+            }
+            ${
+              view.tab === 'forgot'
+                ? ''
+                : `<div class="field">
+              <label for="password">${view.tab === 'reset' ? 'New password' : 'Password'}</label>
               <input id="password" name="password" type="password" autocomplete="${view.tab === 'login' ? 'current-password' : 'new-password'}" placeholder="••••••••" required />
-              ${view.tab === 'register' ? '<span class="hint">Minimum 8 characters.</span>' : ''}
-            </div>
+              ${view.tab === 'register' || view.tab === 'reset' ? '<span class="hint">Minimum 8 characters.</span>' : ''}
+            </div>`
+            }
+            ${
+              view.tab === 'reset'
+                ? `<div class="field">
+              <label for="confirm">Confirm new password</label>
+              <input id="confirm" name="confirm" type="password" autocomplete="new-password" placeholder="••••••••" required />
+            </div>`
+                : ''
+            }
             ${
               view.tab === 'register' && view.role === 'designer'
                 ? `<div class="field">
@@ -105,11 +152,33 @@ export function renderAuth(root, { onAuthenticated }) {
                   </div>`
                 : ''
             }
+            ${
+              view.notice
+                ? `<div class="banner info">
+              <span>${esc(view.notice.message)}</span>
+              ${
+                view.notice.resetPath
+                  ? `<a href="${esc(view.notice.resetPath)}">Open the reset link</a> <span class="hint">(demo mode — no email provider is configured)</span>`
+                  : ''
+              }
+            </div>`
+                : ''
+            }
             <p class="form-error" data-error hidden></p>
-            <button type="submit" class="btn primary block" data-submit>${view.tab === 'login' ? 'Sign in' : 'Create my account'}</button>
+            <button type="submit" class="btn primary block" data-submit>${submitLabels[view.tab]}</button>
           </form>
-          <p class="auth-note">${view.tab === 'login' ? 'Sessions last 12 hours. Atelier access is scoped to your own house.' : 'By joining you agree to keep client measurements and pattern data confidential.'}</p>
-          <p class="auth-switch">${view.tab === 'login' ? 'No account yet?' : 'Already working with us?'} <button type="button" data-switch>${view.tab === 'login' ? 'Create one' : 'Sign in'}</button></p>
+          <p class="auth-note">${notesByTab[view.tab]}</p>
+          <p class="auth-switch">
+            ${
+              view.tab === 'login'
+                ? 'No account yet? <button type="button" data-switch>Create one</button> · <button type="button" data-forgot>Forgot password?</button>'
+                : view.tab === 'register'
+                  ? 'Already working with us? <button type="button" data-switch>Sign in</button>'
+                  : view.tab === 'forgot'
+                    ? 'Remembered it? <button type="button" data-tab="login">Sign in</button>'
+                    : 'Need a fresh link? <button type="button" data-forgot>Request another</button>'
+            }
+          </p>
         </div>
       </section>`;
     bind();
@@ -122,6 +191,7 @@ export function renderAuth(root, { onAuthenticated }) {
     shell.querySelectorAll('[data-tab]').forEach((button) => {
       button.addEventListener('click', () => {
         view.tab = button.dataset.tab;
+        view.notice = null;
         draw();
       });
     });
@@ -133,6 +203,11 @@ export function renderAuth(root, { onAuthenticated }) {
     });
     shell.querySelector('[data-switch]')?.addEventListener('click', () => {
       view.tab = view.tab === 'login' ? 'register' : 'login';
+      draw();
+    });
+    shell.querySelector('[data-forgot]')?.addEventListener('click', () => {
+      view.tab = 'forgot';
+      view.notice = null;
       draw();
     });
     shell.querySelectorAll('[data-demo]').forEach((button) => {
@@ -162,6 +237,24 @@ export function renderAuth(root, { onAuthenticated }) {
           setSession(payload);
           toast(`Welcome back, ${payload.user.name.split(' ')[0]}.`, 'success');
           onAuthenticated();
+        } else if (view.tab === 'forgot') {
+          const payload = await api.post('/auth/forgot-password', { email: data.email });
+          view.notice = { message: payload.message, resetPath: payload.resetPath || null };
+          view.busy = false;
+          draw();
+          return;
+        } else if (view.tab === 'reset') {
+          if (!view.resetToken) {
+            throw new Error('This reset link is missing its token. Request a new one.');
+          }
+          if (String(data.password) !== String(data.confirm)) {
+            throw new Error('The two passwords do not match.');
+          }
+          const payload = await api.post('/auth/reset-password', { token: view.resetToken, password: data.password });
+          setSession(payload);
+          toast('Password updated. You are signed in.', 'success');
+          onAuthenticated();
+          return;
         } else {
           const body = {
             role: view.role,

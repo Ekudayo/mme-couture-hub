@@ -92,6 +92,14 @@ test('authentication and role-based access control', async (t) => {
       body: { currentPassword: PASSWORD, newPassword: 'N3wPassword!45' },
     });
     assert.equal(changed.status, 200);
+    assert.ok(changed.data.token, 'a password change must mint a replacement token');
+
+    // The old session is revoked; the replacement token keeps this tab signed in.
+    const revoked = await server.request('GET', '/auth/me', { token });
+    assert.equal(revoked.status, 401);
+    assert.match(revoked.data.error.message, /no longer valid/);
+    const rotated = await server.request('GET', '/auth/me', { token: changed.data.token });
+    assert.equal(rotated.status, 200);
 
     const staleLogin = await server.request('POST', '/auth/login', {
       body: { email: 'profile-tester@example.com', password: PASSWORD },
@@ -184,5 +192,60 @@ test('authentication and role-based access control', async (t) => {
       body: { role: 'customer', name: 'Clara Again', email: 'clara@example.com', password: PASSWORD, inviteCode: 'NOOR-2026' },
     });
     assert.equal(result.status, 409);
+  });
+
+  await t.test('password reset issues a single-use link and revokes existing sessions', async () => {
+    const before = await server.login('nadia@example.com');
+
+    const unknown = await server.request('POST', '/auth/forgot-password', { body: { email: 'ghost@example.com' } });
+    const known = await server.request('POST', '/auth/forgot-password', { body: { email: 'nadia@example.com' } });
+    assert.equal(unknown.status, 202);
+    assert.equal(known.status, 202);
+    // Identical wording either way: a probe cannot tell whether the account exists.
+    assert.equal(unknown.data.message, known.data.message);
+    assert.equal(unknown.data.resetToken, undefined);
+    assert.ok(known.data.resetToken);
+    assert.match(known.data.resetPath, /^#\/reset\?token=/);
+
+    const weak = await server.request('POST', '/auth/reset-password', {
+      body: { token: known.data.resetToken, password: 'short' },
+    });
+    assert.equal(weak.status, 422);
+
+    const bogus = await server.request('POST', '/auth/reset-password', {
+      body: { token: 'x'.repeat(43), password: 'N3wPassw0rd!' },
+    });
+    assert.equal(bogus.status, 400);
+
+    // Neither rejection above burned the link: the same token still works.
+    const reset = await server.request('POST', '/auth/reset-password', {
+      body: { token: known.data.resetToken, password: 'N3wPassw0rd!' },
+    });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.data.user.id, before.user.id);
+    assert.ok(reset.data.token);
+    assert.equal(reset.data.user.passwordHash, undefined);
+
+    const reused = await server.request('POST', '/auth/reset-password', {
+      body: { token: known.data.resetToken, password: 'An0therPass!' },
+    });
+    assert.equal(reused.status, 400);
+
+    // Every session issued before the reset is dead…
+    const revoked = await server.request('GET', '/auth/me', { token: before.token });
+    assert.equal(revoked.status, 401);
+    assert.match(revoked.data.error.message, /no longer valid/);
+    // …while the token minted by the reset works.
+    const live = await server.request('GET', '/auth/me', { token: reset.data.token });
+    assert.equal(live.status, 200);
+
+    const oldPassword = await server.request('POST', '/auth/login', {
+      body: { email: 'nadia@example.com', password: PASSWORD },
+    });
+    assert.equal(oldPassword.status, 401);
+    const newPassword = await server.request('POST', '/auth/login', {
+      body: { email: 'nadia@example.com', password: 'N3wPassw0rd!' },
+    });
+    assert.equal(newPassword.status, 200);
   });
 });

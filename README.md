@@ -112,9 +112,12 @@ argument as a module entry point and fails with `MODULE_NOT_FOUND`.
 ## Security notes
 
 - Passwords hashed with bcrypt; JWTs expire after 12 hours; login attempts are rate-limited per IP + email.
+- **Password recovery:** `/auth/forgot-password` issues single-use, SHA-256-hashed links that expire after 30 minutes (one live link per account, 5 requests per IP + email per 15 minutes). The response is identical for unknown emails, so it cannot be used to discover accounts.
+- **Session revocation:** users carry a `tokenVersion`; both a reset and an in-app password change bump it, which invalidates every token issued earlier. The endpoint that made the change receives a replacement token so the current tab stays signed in.
 - All tenant data is authorised on the server — the client UI never receives records from another atelier.
 - Uploads accept only PNG/JPEG/WEBP/GIF up to 4 MB and are stored with generated filenames.
 - Messages are rendered with HTML escaping; URLs are restricted to local `/uploads/` and `/media/` paths.
+- **No mail transport is configured.** Outside production the reset link is returned by the API and rendered on screen (labelled as demo mode); in production the token is withheld, so a mail provider must be added before recovery works there.
 
 ## Deployment
 

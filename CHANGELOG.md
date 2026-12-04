@@ -4,6 +4,28 @@ Notable changes to Madame Couture Hub, newest first.
 
 ## 2026-12-04
 
+### Added
+- **Password recovery.** `POST /auth/forgot-password` issues a single-use link
+  (`server/lib/passwordReset.js`) that expires after 30 minutes. Only the SHA-256
+  of the token is stored; one live link per account, retired on use, capped at 5
+  requests per IP + email per 15 minutes. The `202` body is identical for unknown
+  emails, so the endpoint cannot be used to discover accounts.
+  `POST /auth/reset-password` consumes the link and returns a session payload.
+  The sign-in card now has a **Forgot password?** link, and `#/reset?token=…`
+  renders a "Choose a new password" form (password + confirmation).
+- **Demo delivery:** there is no mail transport in this deployment, so outside
+  production the link is returned as `resetToken` / `resetPath` and shown on
+  screen marked as demo mode; in production the token is withheld.
+
+### Security
+- **Password changes revoke every existing session.** Users carry a
+  `tokenVersion` that is included in the JWT (`tv`); a reset or an in-app
+  password change bumps it, so any older token — other devices included — now
+  answers `401 This session is no longer valid`. `PATCH /auth/profile` returns a
+  replacement token which the settings screen stores, keeping the current tab
+  signed in. Tokens minted before this change carry no `tv` and keep working
+  (treated as version 0).
+
 ### Fixed
 - **A rejected sign-in no longer masquerades as an expired session.**
   `public/js/api.js` treated *any* `401` as "session expired": it cleared the

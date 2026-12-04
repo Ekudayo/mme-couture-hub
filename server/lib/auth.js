@@ -8,7 +8,9 @@ export const verifyPassword = (plain, hash) => bcrypt.compareSync(plain, hash ||
 
 export function signToken(user) {
   return jwt.sign(
-    { sub: user.id, role: user.role, designerId: user.designerId || null },
+    // `tv` (token version) couples the JWT to the account state: changing the
+    // password bumps users.tokenVersion, which revokes every older session.
+    { sub: user.id, role: user.role, designerId: user.designerId || null, tv: user.tokenVersion || 0 },
     config.jwtSecret,
     { expiresIn: config.tokenTtl },
   );
@@ -34,11 +36,13 @@ export function verifyTokenResult(token) {
   }
 }
 
-/** Console breadcrumb for rejected credentials; silent while tests run. */
-export function logAuthFailure(req, reason) {
+/** Console breadcrumb for auth events; silent while tests run. */
+export function logAuthEvent(req, status, message) {
   if (process.env.NODE_ENV === 'test') return;
-  console.warn(`[auth] 401 ${reason} · ${req.method} ${req.originalUrl}`);
+  console.warn(`[auth] ${status} ${message} · ${req.method} ${req.originalUrl}`);
 }
+
+export const logAuthFailure = (req, reason, status = 401) => logAuthEvent(req, status, reason);
 
 export function publicUser(user) {
   if (!user) return null;
@@ -62,6 +66,10 @@ export function authenticate(store) {
     const user = store.get('users', payload.sub);
     if (!user) {
       logAuthFailure(req, 'session user no longer exists');
+      return next(unauthorized('This session is no longer valid. Please sign in again.'));
+    }
+    if (Number(payload.tv || 0) !== Number(user.tokenVersion || 0)) {
+      logAuthFailure(req, 'session revoked by a later password change');
       return next(unauthorized('This session is no longer valid. Please sign in again.'));
     }
     req.user = user;

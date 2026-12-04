@@ -398,7 +398,12 @@ function refreshCurrentView() {
 
 function renderAuthScreen() {
   cleanup();
+  const { segments, query } = parseHash();
+  // A shared reset link lands on #/reset?token=…; the form reads the token from
+  // the URL so the link works in a fresh browser with no session.
+  const resetToken = segments[0] === 'reset' ? query.get('token') : null;
   renderAuth(appRoot, {
+    resetToken,
     onAuthenticated: async () => {
       connectRealtime(session.token);
       renderShell();
@@ -447,6 +452,9 @@ function startRealtimeBridge() {
   });
   window.addEventListener('hashchange', () => {
     if (session.user) renderRoute();
+    // Signed out: follow #/reset?token=… links (and any other hash) back into
+    // the auth screen so a reset link opened from the same tab renders the form.
+    else renderAuthScreen();
   });
 }
 
