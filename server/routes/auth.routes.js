@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { hashPassword, publicUser, signToken, verifyPassword, verifyToken } from '../lib/auth.js';
+import { hashPassword, logAuthFailure, publicUser, signToken, verifyPassword, verifyTokenResult } from '../lib/auth.js';
 import { ApiError, asyncRoute, conflict, unauthorized } from '../lib/errors.js';
 import { ensureConversation, postMessage } from '../lib/messaging.js';
 import { email as validateEmail, oneOf, optionalStr, required, str } from '../lib/validate.js';
@@ -195,8 +195,12 @@ export function createAuthRouter({ store, notifier }) {
       const key = `${req.ip}:${email}`;
       guardAttempts(key);
       const user = store.find('users', (row) => row.email === email);
-      if (!user || !verifyPassword(String(req.body.password), user.passwordHash)) {
+      // Registration stores `str()`-trimmed passwords, so trim here too: a
+      // pasted password with a trailing space/newline must still match.
+      const password = String(req.body.password ?? '').trim();
+      if (!user || !verifyPassword(password, user.passwordHash)) {
         recordFailure(key);
+        logAuthFailure(req, user ? 'wrong password for existing account' : 'no account for that email');
         throw unauthorized('Email or password is incorrect.');
       }
       if (user.role === 'designer') {
@@ -217,9 +221,16 @@ export function createAuthRouter({ store, notifier }) {
     if (req.user) return next();
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-    const payload = token ? verifyToken(token) : null;
-    const user = payload ? store.get('users', payload.sub) : null;
-    if (!user) return next(unauthorized());
+    const { payload, reason } = verifyTokenResult(token);
+    if (!payload) {
+      logAuthFailure(req, reason);
+      return next(unauthorized());
+    }
+    const user = store.get('users', payload.sub);
+    if (!user) {
+      logAuthFailure(req, 'session user no longer exists');
+      return next(unauthorized('This session is no longer valid. Please sign in again.'));
+    }
     req.user = user;
     req.actor = {
       id: user.id,

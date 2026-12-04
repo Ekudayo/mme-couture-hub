@@ -465,7 +465,9 @@ async function boot() {
     return;
   }
   try {
-    const payload = await api.get('/auth/me');
+    // `quiet` keeps the boot probe from toasting "session expired" for a token
+    // left over from an older run; the handler below just shows the sign-in card.
+    const payload = await api.get('/auth/me', { quiet: true });
     setSession(payload);
     connectRealtime(session.token);
     renderShell();

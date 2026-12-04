@@ -33,7 +33,7 @@ export function clearSession() {
 // re-render the sign-in screen, wiping the form and the server's message.
 const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register']);
 
-async function request(path, { method = 'GET', body } = {}) {
+async function request(path, { method = 'GET', body, quiet = false } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = session.token;
@@ -56,9 +56,11 @@ async function request(path, { method = 'GET', body } = {}) {
     const error = new Error(data?.error?.message || `Request failed (${response.status})`);
     error.status = response.status;
     error.details = data?.error?.details;
+    // The boot-time session probe passes `quiet` so a stale token from a
+    // previous run is discarded without claiming a live session "expired".
     if (response.status === 401 && token && !PUBLIC_AUTH_PATHS.has(path)) {
       clearSession();
-      window.dispatchEvent(new CustomEvent('auth:expired'));
+      if (!quiet) window.dispatchEvent(new CustomEvent('auth:expired'));
     }
     throw error;
   }
@@ -66,7 +68,7 @@ async function request(path, { method = 'GET', body } = {}) {
 }
 
 export const api = {
-  get: (path) => request(path),
+  get: (path, options = {}) => request(path, options),
   post: (path, body = {}) => request(path, { method: 'POST', body }),
   patch: (path, body = {}) => request(path, { method: 'PATCH', body }),
   delete: (path) => request(path, { method: 'DELETE' }),

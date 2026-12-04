@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import jwt from 'jsonwebtoken';
 import test from 'node:test';
+import { config } from '../server/config.js';
 import { PASSWORD, startTestServer } from './helpers.js';
 
 test('authentication and role-based access control', async (t) => {
@@ -36,6 +38,18 @@ test('authentication and role-based access control', async (t) => {
     assert.equal(anonymous.status, 401);
     const tampered = await server.request('GET', '/auth/me', { token: `${noor.token}x` });
     assert.equal(tampered.status, 401);
+
+    const expired = jwt.sign({ sub: 'usr_admin', role: 'admin' }, config.jwtSecret, { expiresIn: -60 });
+    const stale = await server.request('GET', '/auth/me', { token: expired });
+    assert.equal(stale.status, 401);
+    assert.match(stale.data.error.message, /Authentication required/);
+
+    // A signature that is valid but belongs to a user the store no longer has
+    // must say so, not pretend the token was never sent.
+    const orphan = jwt.sign({ sub: 'usr_gone', role: 'customer' }, config.jwtSecret);
+    const ghost = await server.request('GET', '/auth/me', { token: orphan });
+    assert.equal(ghost.status, 401);
+    assert.match(ghost.data.error.message, /no longer valid/);
   });
 
   await t.test('profile updates and password changes apply to the signed-in account', async () => {
@@ -88,6 +102,14 @@ test('authentication and role-based access control', async (t) => {
     });
     assert.equal(freshLogin.status, 200);
     assert.equal(freshLogin.data.user.name, 'Profile Tester Jr');
+
+    // Passwords are stored trimmed, so a password pasted with stray whitespace
+    // must still sign in — this is the "my password is right but rejected" trap.
+    const paddedLogin = await server.request('POST', '/auth/login', {
+      body: { email: 'profile-tester@example.com', password: '  N3wPassword!45\n' },
+    });
+    assert.equal(paddedLogin.status, 200);
+    assert.equal(paddedLogin.data.user.id, freshLogin.data.user.id);
   });
 
   await t.test('designer sessions only expose their own tenant', async () => {

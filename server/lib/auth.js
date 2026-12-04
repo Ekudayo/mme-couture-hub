@@ -15,11 +15,29 @@ export function signToken(user) {
 }
 
 export function verifyToken(token) {
+  return verifyTokenResult(token).payload;
+}
+
+/**
+ * Same check as verifyToken but reports *why* a token was rejected, so routes
+ * and the server log can distinguish an expired session from a bad signature.
+ */
+export function verifyTokenResult(token) {
+  if (!token) return { payload: null, reason: 'no bearer token' };
   try {
-    return jwt.verify(token, config.jwtSecret);
-  } catch {
-    return null;
+    return { payload: jwt.verify(token, config.jwtSecret), reason: null };
+  } catch (error) {
+    return {
+      payload: null,
+      reason: error.name === 'TokenExpiredError' ? 'session token expired' : 'invalid session token',
+    };
   }
+}
+
+/** Console breadcrumb for rejected credentials; silent while tests run. */
+export function logAuthFailure(req, reason) {
+  if (process.env.NODE_ENV === 'test') return;
+  console.warn(`[auth] 401 ${reason} · ${req.method} ${req.originalUrl}`);
 }
 
 export function publicUser(user) {
@@ -36,10 +54,16 @@ export function authenticate(store) {
   return (req, res, next) => {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-    const payload = token ? verifyToken(token) : null;
-    if (!payload) return next(unauthorized());
+    const { payload, reason } = verifyTokenResult(token);
+    if (!payload) {
+      logAuthFailure(req, reason);
+      return next(unauthorized());
+    }
     const user = store.get('users', payload.sub);
-    if (!user) return next(unauthorized('This session is no longer valid. Please sign in again.'));
+    if (!user) {
+      logAuthFailure(req, 'session user no longer exists');
+      return next(unauthorized('This session is no longer valid. Please sign in again.'));
+    }
     req.user = user;
     req.actor = { id: user.id, role: user.role, name: user.name, email: user.email, designerId: user.designerId || null };
     if (user.role === 'designer') {

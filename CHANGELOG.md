@@ -25,6 +25,22 @@ Notable changes to Madame Couture Hub, newest first.
   middleware in `server/routes/auth.routes.js`, which also populates
   `req.actor`. Mounting order is unchanged.
 
+### Changed
+- **Auth and validation rejections are now visible in the server terminal.**
+  Failed sign-ins log `[auth] 401 <reason> · POST /api/auth/login`, separating
+  "no account for that email" from "wrong password for existing account";
+  rejected tokens separate "session token expired", "invalid session token" and
+  "session user no longer exists"; other 4xx responses log
+  `[api] <status> <METHOD> <url> · <message>`. Previously a failed registration
+  left no trace at all. Silence is kept under `NODE_ENV=test`.
+- **The boot-time session probe no longer claims "Your session expired".** A
+  token left over from an earlier run is discarded quietly (`{ quiet: true }`)
+  and the sign-in card is shown; the toast is reserved for a session that dies
+  while the app is in use.
+- **Sign-in trims the password** before comparing, matching `str()` trimming at
+  registration, so a password pasted with a trailing space or newline still
+  works.
+
 ### Verified
 - `tests/auth.test.js` gained two subtests: session refresh (valid token → `200`
   with designer context plus unread count; anonymous or tampered token → `401`)
@@ -39,6 +55,14 @@ Notable changes to Madame Couture Hub, newest first.
   fires no `auth:expired` event, while a `401` from a token-bearing `/orders`
   request clears it. Reverting `public/js/api.js` fails that test
   (`actual: null, expected: 'token-123'`); **30 tests pass**.
+- New assertions: an expired token → `401 Authentication required`; a validly
+  signed token for a deleted user → `401 This session is no longer valid`; a
+  password padded with whitespace still signs in. The log lines were confirmed
+  by driving the real handlers: `[auth] 401 wrong password for existing account`,
+  `[api] 404 … invite code is not recognised`,
+  `[api] 422 … name must be at least 2 characters`,
+  `[auth] 401 session token expired`. `tests/helpers.js` sets `NODE_ENV=test`
+  so the breadcrumbs stay out of test output.
 
 ## 2026-12-02
 

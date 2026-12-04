@@ -30,6 +30,12 @@ export function errorHandler(error, req, res, next) {
   const status = Number(error.status) || 500;
   if (status >= 500) {
     console.error(`[api] ${req.method} ${req.originalUrl} failed:`, error);
+  } else if (status !== 401 && process.env.NODE_ENV !== 'test') {
+    // 401s are logged by lib/auth.js with the token diagnosis attached; this
+    // covers validation/registration rejections that otherwise vanish into the
+    // browser's network tab.
+    const details = error.details ? ` ${JSON.stringify(error.details)}` : '';
+    console.warn(`[api] ${status} ${req.method} ${req.originalUrl} · ${error.message}${details}`);
   }
   res.status(status).json({
     error: {

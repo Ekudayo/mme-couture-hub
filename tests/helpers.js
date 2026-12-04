@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createApplication } from '../server/index.js';
 
+// Keeps the auth/validation console breadcrumbs out of test output.
+process.env.NODE_ENV = 'test';
+
 export const PASSWORD = 'Passw0rd!23';
 
 export async function startTestServer() {
