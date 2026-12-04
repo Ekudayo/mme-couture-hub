@@ -23,6 +23,73 @@ test('authentication and role-based access control', async (t) => {
     assert.equal(wrongPassword.data.error.message, unknown.data.error.message);
   });
 
+  await t.test('session refresh resolves the bearer token for the identity routes', async () => {
+    const noor = await server.login('amelie@atelier-noor.com');
+    const me = await server.request('GET', '/auth/me', { token: noor.token });
+    assert.equal(me.status, 200);
+    assert.equal(me.data.user.email, 'amelie@atelier-noor.com');
+    assert.equal(me.data.user.passwordHash, undefined);
+    assert.equal(me.data.designer.id, 'dsg_noor');
+    assert.equal(typeof me.data.unreadNotifications, 'number');
+
+    const anonymous = await server.request('GET', '/auth/me');
+    assert.equal(anonymous.status, 401);
+    const tampered = await server.request('GET', '/auth/me', { token: `${noor.token}x` });
+    assert.equal(tampered.status, 401);
+  });
+
+  await t.test('profile updates and password changes apply to the signed-in account', async () => {
+    const registration = await server.request('POST', '/auth/register', {
+      body: {
+        role: 'designer',
+        name: 'Profile Tester',
+        email: 'profile-tester@example.com',
+        password: PASSWORD,
+        atelierName: 'Profile Atelier',
+      },
+    });
+    assert.equal(registration.status, 201);
+    const { token } = registration.data;
+
+    const anonymous = await server.request('PATCH', '/auth/profile', { body: { name: 'Anonymous Edit' } });
+    assert.equal(anonymous.status, 401);
+
+    const updated = await server.request('PATCH', '/auth/profile', {
+      token,
+      body: { name: 'Profile Tester Jr', phone: '+1 555 0100', title: 'Atelier Director' },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.user.name, 'Profile Tester Jr');
+    assert.equal(updated.data.user.phone, '+1 555 0100');
+    assert.equal(updated.data.user.passwordHash, undefined);
+
+    const me = await server.request('GET', '/auth/me', { token });
+    assert.equal(me.status, 200);
+    assert.equal(me.data.user.name, 'Profile Tester Jr');
+
+    const wrongCurrent = await server.request('PATCH', '/auth/profile', {
+      token,
+      body: { currentPassword: 'not-the-password', newPassword: 'N3wPassword!45' },
+    });
+    assert.equal(wrongCurrent.status, 422);
+
+    const changed = await server.request('PATCH', '/auth/profile', {
+      token,
+      body: { currentPassword: PASSWORD, newPassword: 'N3wPassword!45' },
+    });
+    assert.equal(changed.status, 200);
+
+    const staleLogin = await server.request('POST', '/auth/login', {
+      body: { email: 'profile-tester@example.com', password: PASSWORD },
+    });
+    assert.equal(staleLogin.status, 401);
+    const freshLogin = await server.request('POST', '/auth/login', {
+      body: { email: 'profile-tester@example.com', password: 'N3wPassword!45' },
+    });
+    assert.equal(freshLogin.status, 200);
+    assert.equal(freshLogin.data.user.name, 'Profile Tester Jr');
+  });
+
   await t.test('designer sessions only expose their own tenant', async () => {
     const noor = await server.login('amelie@atelier-noor.com');
     assert.equal(noor.designer?.atelierName, 'Atelier Noor');

@@ -12,3 +12,6 @@ Thumbs.db
 _*.py
 _*.out
 .uv/
+_debug*/
+_debug_*.mjs
+_debug_*.txt

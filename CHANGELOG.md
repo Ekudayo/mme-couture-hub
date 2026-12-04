@@ -2,6 +2,29 @@
 
 Notable changes to Madame Couture Hub, newest first.
 
+## 2026-12-04
+
+### Fixed
+- **`GET /api/auth/me` and `PATCH /api/auth/profile` failed for signed-in users.**
+  Both handlers depended on `req.user`, but the auth router is mounted *before*
+  the global `authenticate()` middleware (so `/register` and `/login` stay
+  public), which meant `req.user` was always undefined. `/auth/me` answered
+  `401` — breaking the SPA's boot `refreshSession()` and therefore the settings
+  screen — and `/auth/profile` threw on `req.user.passwordHash` and answered
+  `500`. Both routes now resolve the bearer token through a small `requireUser`
+  middleware in `server/routes/auth.routes.js`, which also populates
+  `req.actor`. Mounting order is unchanged.
+
+### Verified
+- `tests/auth.test.js` gained two subtests: session refresh (valid token → `200`
+  with designer context plus unread count; anonymous or tampered token → `401`)
+  and profile updates (`name`/`phone`/`title` patch, wrong current password →
+  `422`, password change rotates credentials so the old password no longer signs
+  in). Reverting `server/routes/auth.routes.js` to `7bbc92f` makes both fail
+  (`401 !== 200`, `500 !== 401`); **29 tests pass** with the fix.
+- Temporary `_debug_*` diagnostics from the investigation were deleted and are
+  now covered by `.gitignore` alongside the other local validation artifacts.
+
 ## 2026-12-02
 
 ### Fixed

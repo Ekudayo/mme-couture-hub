@@ -85,6 +85,9 @@ export function createApplication(options = {}) {
     });
   });
 
+  // Auth surface: /api/auth/register and /login are public; /me and /profile
+  // verify the bearer token themselves (see createAuthRouter) so the whole
+  // router can be mounted before the global authenticate() middleware.
   app.use('/api/auth', createAuthRouter({ store, notifier }));
 
   const api = express.Router();

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { hashPassword, publicUser, signToken, verifyPassword } from '../lib/auth.js';
+import { hashPassword, publicUser, signToken, verifyPassword, verifyToken } from '../lib/auth.js';
 import { ApiError, asyncRoute, conflict, unauthorized } from '../lib/errors.js';
 import { ensureConversation, postMessage } from '../lib/messaging.js';
 import { email as validateEmail, oneOf, optionalStr, required, str } from '../lib/validate.js';
@@ -210,8 +210,28 @@ export function createAuthRouter({ store, notifier }) {
     }),
   );
 
-  router.get('/me', (req, res, next) => {
-    if (!req.user) return next(unauthorized());
+  // Resolves the bearer token for the identity routes. They are mounted before
+  // the global authenticate() middleware (so /register and /login stay public),
+  // which means req.user is not populated yet when these handlers run.
+  function requireUser(req, res, next) {
+    if (req.user) return next();
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    const payload = token ? verifyToken(token) : null;
+    const user = payload ? store.get('users', payload.sub) : null;
+    if (!user) return next(unauthorized());
+    req.user = user;
+    req.actor = {
+      id: user.id,
+      role: user.role,
+      name: user.name,
+      email: user.email,
+      designerId: user.designerId || null,
+    };
+    next();
+  }
+
+  router.get('/me', requireUser, (req, res, next) => {
     const payload = sessionPayload(store, req.user);
     payload.unreadNotifications = store.count(
       'notifications',
@@ -222,6 +242,7 @@ export function createAuthRouter({ store, notifier }) {
 
   router.patch(
     '/profile',
+    requireUser,
     (req, res) => {
       const patch = {};
       if (req.body.name) patch.name = str(req.body.name, { name: 'name', min: 2, max: 80 });
