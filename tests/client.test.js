@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -79,23 +78,6 @@ test('the CLI entry point mounts every route factory', () => {
   for (const factory of factories) {
     assert.match(serverFactory, new RegExp(`${factory}\\(`), `${factory} is never invoked in the app factory`);
   }
-});
-
-test('server and client modules contain no stray duplicated fragments', () => {
-  // Guards against the class of defect introduced by non-overlapping multi-hunk
-  // edits: a fragment repeated or dropped so the module no longer parses. A
-  // syntax check is precise, whereas scanning for repeated closing lines cannot
-  // tell a duplicated fragment from ordinary nested blocks.
-  const offenders = [];
-  for (const file of [...walk(SERVER_DIR), ...walk(CLIENT_DIR)]) {
-    try {
-      execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
-    } catch (error) {
-      const detail = String(error.stderr || error.message || error).trim();
-      offenders.push(`${path.relative(ROOT, file)}\n${detail}`);
-    }
-  }
-  assert.deepEqual(offenders, [], offenders.join('\n\n'));
 });
 
 test('the realtime bridge forwards client file and read-acknowledgement events', async () => {

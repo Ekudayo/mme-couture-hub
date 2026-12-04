@@ -87,6 +87,13 @@ Notable changes to Madame Couture Hub, newest first.
   `req.actor`. Mounting order is unchanged.
 
 ### Changed
+- **The module-parse guard moved out of `tests/client.test.js` and now covers the
+  test tree.** It walked only `server/` and `public/js/`, so a duplicated
+  `test(...)` header in a test file could never be caught — and a guard living
+  inside a test file cannot catch that file at all. `tests/syntax.test.js` now
+  parses `server/`, `public/js/`, `tests/` and `scripts/` (skipping absent
+  directories) and reports the offending path with the first lines of Node's
+  `--check` error, instead of a bare "Unexpected end of input" at the end of a file.
 - **One throttle helper for sign-in and password reset.** The two copy-pasted
   attempt maps in `server/routes/auth.routes.js` are now a single
   `createAttemptLimiter({ windowMs, max, message })`; records are dropped when
@@ -108,6 +115,11 @@ Notable changes to Madame Couture Hub, newest first.
   works.
 
 ### Verified
+- **The new parse guard was checked against the defect it targets.** Planting
+  `tests/zz-probe.js` containing a duplicated `test(...)` header fails it with
+  `tests\zz-probe.js` and `SyntaxError: missing ) after argument list` pointing at
+  the planted line; the probe was deleted after the run. **39 tests pass**
+  (`node --test`).
 - **Two new tests cover the realtime fix, and both fail on the previous code.**
   `tests/platform.test.js` spies on `io.to` and asserts a saved measurement publishes
   `client:updated` to `designer:dsg_noor` *and* `user:usr_clara` with the new record
