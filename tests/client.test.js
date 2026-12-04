@@ -97,3 +97,43 @@ test('server and client modules contain no stray duplicated fragments', () => {
   }
   assert.deepEqual(offenders, [], offenders.join('\n\n'));
 });
+
+test('a rejected sign-in keeps the session, an expired token does not', async () => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+  };
+  const events = [];
+  globalThis.window = { dispatchEvent: (event) => events.push(event.type) };
+  const originalFetch = globalThis.fetch;
+  try {
+    const { api, session, setSession } = await import('../public/js/api.js');
+    setSession({ token: 'token-123', user: { id: 'usr_1', role: 'designer', name: 'Noor' } });
+
+    globalThis.fetch = async (url, options = {}) => {
+      assert.equal(options.headers?.Authorization, 'Bearer token-123', `${url} must carry the session token`);
+      return new Response(JSON.stringify({ error: { message: 'Email or password is incorrect.' } }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    // A failed sign-in is a credential error, not an expired session: the token
+    // must survive so the sign-in form can show the server's message.
+    await assert.rejects(api.post('/auth/login', { email: 'noor@example.com', password: 'nope' }), /Email or password is incorrect/);
+    assert.equal(session.token, 'token-123');
+    assert.deepEqual(events, []);
+
+    // A rejected request that did carry a token is a genuine session expiry.
+    await assert.rejects(api.get('/orders'), /Email or password is incorrect/);
+    assert.equal(session.token, null);
+    assert.equal(store.has('mme.token'), false);
+    assert.deepEqual(events, ['auth:expired']);
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete globalThis.window;
+    delete globalThis.localStorage;
+  }
+});

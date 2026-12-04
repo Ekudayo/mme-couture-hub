@@ -5,6 +5,16 @@ Notable changes to Madame Couture Hub, newest first.
 ## 2026-12-04
 
 ### Fixed
+- **A rejected sign-in no longer masquerades as an expired session.**
+  `public/js/api.js` treated *any* `401` as "session expired": it cleared the
+  session and fired `auth:expired`, which re-rendered the sign-in screen, dropped
+  the email the user had typed and replaced the server's "Email or password is
+  incorrect." with "Your session expired. Please sign in again." Combined with a
+  server started before the `/auth/me` fix above — where every successful sign-in
+  bounced straight back to the form — the app looked like it refused to let
+  newly registered accounts in. A `401` now expires the session only when the
+  request actually carried a bearer token *and* the endpoint is not
+  `/auth/login` or `/auth/register`.
 - **`GET /api/auth/me` and `PATCH /api/auth/profile` failed for signed-in users.**
   Both handlers depended on `req.user`, but the auth router is mounted *before*
   the global `authenticate()` middleware (so `/register` and `/login` stay
@@ -24,6 +34,11 @@ Notable changes to Madame Couture Hub, newest first.
   (`401 !== 200`, `500 !== 401`); **29 tests pass** with the fix.
 - Temporary `_debug_*` diagnostics from the investigation were deleted and are
   now covered by `.gitignore` alongside the other local validation artifacts.
+- `tests/client.test.js` covers the sign-in failure path with stubbed
+  `localStorage`/`window`/`fetch`: a `401` from `/auth/login` keeps the token and
+  fires no `auth:expired` event, while a `401` from a token-bearing `/orders`
+  request clears it. Reverting `public/js/api.js` fails that test
+  (`actual: null, expected: 'token-123'`); **30 tests pass**.
 
 ## 2026-12-02
 
