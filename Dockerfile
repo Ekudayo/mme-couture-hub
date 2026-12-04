@@ -31,6 +31,14 @@ RUN chown -R node:node /app /data /uploads
 USER node
 
 # Simple container healthcheck against the app's own health endpoint.
+#
+# NOTE: builders that export OCI images (`docker buildx build -o
+# type=image,format=oci`, used by some CI/hosts) drop this instruction with
+# "HEALTHCHECK is not supported for OCI image format and will be ignored" —
+# that is a warning, the build still succeeds and the container runs. The OCI
+# image spec simply has no healthcheck field; use `--format docker` (or plain
+# `docker build`) to keep it. Render never reads Docker HEALTHCHECK anyway: it
+# probes `healthCheckPath: /api/health` from render.yaml.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
